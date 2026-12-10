@@ -1,0 +1,92 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import {
+  CompleteDrillDto,
+  GenerateCustomScenarioDto,
+  ReflexEvaluateDto,
+  RoleplayTurnDto,
+  SavePhraseToSrsDto,
+} from './dto/roleplay.dto';
+import {
+  RoleplayCategory,
+  RoleplayLanguage,
+} from './roleplay-scenarios.data';
+import { RoleplayService } from './roleplay.service';
+
+@Controller('roleplay')
+export class RoleplayController {
+  constructor(private readonly roleplayService: RoleplayService) {}
+
+  @Get('scenarios')
+  listScenarios(
+    @Query('language') language?: string,
+    @Query('category') category?: string,
+    @Query('q') q?: string,
+  ) {
+    const lang: RoleplayLanguage | undefined =
+      language === 'en' || language === 'zh' || language === 'ja'
+        ? language
+        : undefined;
+    return this.roleplayService.listScenarios({
+      language: lang,
+      category: category as RoleplayCategory | undefined,
+      q,
+    });
+  }
+
+  @Get('scenarios/:id')
+  getScenario(@Param('id') id: string) {
+    return this.roleplayService.getScenarioById(id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('custom-scenario')
+  generateCustomScenario(@Body() dto: GenerateCustomScenarioDto) {
+    return this.roleplayService.generateCustomScenario(dto);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('turn')
+  processTurn(
+    @CurrentUser() user: { userId: string },
+    @Body() dto: RoleplayTurnDto,
+  ) {
+    return this.roleplayService.processRoleplayTurn(user.userId, dto);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('reflex-evaluate')
+  evaluateReflex(
+    @CurrentUser() user: { userId: string },
+    @Body() dto: ReflexEvaluateDto,
+  ) {
+    return this.roleplayService.evaluateReflex(user.userId, dto);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('phrase-to-srs')
+  savePhraseToSrs(
+    @CurrentUser() user: { userId: string },
+    @Body() dto: SavePhraseToSrsDto,
+  ) {
+    return this.roleplayService.savePhraseToSrs(user.userId, dto);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('complete-drill')
+  completeDrill(
+    @CurrentUser() user: { userId: string },
+    @Body() dto: CompleteDrillDto,
+  ) {
+    return this.roleplayService.completeDrill(user.userId, dto);
+  }
+}

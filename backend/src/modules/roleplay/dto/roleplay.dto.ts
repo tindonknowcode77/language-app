@@ -1,0 +1,149 @@
+import {
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsOptional,
+  IsString,
+  ValidateNested,
+} from 'class-validator';
+import { Type } from 'class-transformer';
+
+export class RoleplayHistoryMessageDto {
+  @IsIn(['ai', 'user'])
+  role: 'ai' | 'user';
+
+  @IsString()
+  text: string;
+}
+
+export class RoleplayTurnDto {
+  @IsOptional()
+  @IsString()
+  scenarioId?: string;
+
+  @IsString()
+  scenarioTitle: string;
+
+  @IsString()
+  aiRole: string;
+
+  @IsString()
+  userRole: string;
+
+  @IsString()
+  goal: string;
+
+  @IsIn(['en', 'zh', 'ja'])
+  language: 'en' | 'zh' | 'ja';
+
+  @IsOptional()
+  @IsIn(['vi', 'en'])
+  feedbackLanguage?: 'vi' | 'en';
+
+  @IsOptional()
+  @IsIn(['natural', 'teasing', 'excited', 'serious', 'playful'])
+  personality?: 'natural' | 'teasing' | 'excited' | 'serious' | 'playful';
+
+  @IsOptional()
+  @IsBoolean()
+  directVietnameseCoach?: boolean;
+
+  @IsOptional()
+  @IsString()
+  userText?: string;
+
+  @IsOptional()
+  @IsString()
+  audioBase64?: string;
+
+  @IsOptional()
+  @IsString()
+  mimeType?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => RoleplayHistoryMessageDto)
+  history?: RoleplayHistoryMessageDto[];
+}
+
+export class GenerateCustomScenarioDto {
+  @IsString()
+  topic: string;
+
+  @IsIn(['en', 'zh', 'ja'])
+  language: 'en' | 'zh' | 'ja';
+
+  @IsOptional()
+  @IsString()
+  level?: string;
+
+  @IsOptional()
+  @IsString()
+  category?: string;
+}
+
+export class ReflexEvaluateDto {
+  @IsString()
+  question: string;
+
+  @IsOptional()
+  @IsString()
+  sampleAnswer?: string;
+
+  @IsIn(['en', 'zh', 'ja'])
+  language: 'en' | 'zh' | 'ja';
+
+  @IsOptional()
+  @IsIn(['vi', 'en'])
+  feedbackLanguage?: 'vi' | 'en';
+
+  @IsOptional()
+  @IsIn(['natural', 'teasing', 'excited', 'serious', 'playful'])
+  personality?: 'natural' | 'teasing' | 'excited' | 'serious' | 'playful';
+
+  @IsOptional()
+  @IsBoolean()
+  directVietnameseCoach?: boolean;
+
+  @IsOptional()
+  @IsString()
+  userText?: string;
+
+  @IsOptional()
+  @IsString()
+  audioBase64?: string;
+
+  @IsOptional()
+  @IsString()
+  mimeType?: string;
+}
+
+export class SavePhraseToSrsDto {
+  @IsString()
+  phrase: string;
+
+  @IsOptional()
+  @IsString()
+  phonetic?: string;
+
+  @IsString()
+  translationVi: string;
+
+  @IsOptional()
+  @IsString()
+  usageNoteVi?: string;
+
+  @IsOptional()
+  @IsString()
+  scenarioId?: string;
+}
+
+export class CompleteDrillDto {
+  @IsIn(['shadowing', 'reflex', 'roleplay'])
+  mode: 'shadowing' | 'reflex' | 'roleplay';
+
+  @IsOptional()
+  @IsString()
+  scenarioId?: string;
+}

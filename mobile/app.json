@@ -1,0 +1,18 @@
+{
+  "expo": {
+    "name": "Language App",
+    "slug": "language-app",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "web": {
+      "bundler": "metro"
+    },
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "com.languageapp.mobile"
+    }
+  }
+}

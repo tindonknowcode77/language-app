@@ -1,0 +1,581 @@
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
+import { WordPronunciationItem } from '../ai-speech/ai-speech.service';
+import { Vocab, VocabDocument } from '../curriculum/schemas/vocab.schema';
+import { SrsService } from '../srs/srs.service';
+import { UsersService } from '../users/users.service';
+import {
+  CompleteDrillDto,
+  GenerateCustomScenarioDto,
+  ReflexEvaluateDto,
+  RoleplayTurnDto,
+  SavePhraseToSrsDto,
+} from './dto/roleplay.dto';
+import {
+  BUILTIN_ROLEPLAY_SCENARIOS,
+  ROLEPLAY_CATEGORIES,
+  RoleplayCategory,
+  RoleplayLanguage,
+  RoleplayScenario,
+} from './roleplay-scenarios.data';
+
+export type RoleplayPersonality =
+  | 'natural'
+  | 'teasing'
+  | 'excited'
+  | 'serious'
+  | 'playful';
+
+export type AiVoiceMood =
+  | 'teasing'
+  | 'excited'
+  | 'serious'
+  | 'playful'
+  | 'warm'
+  | 'surprised';
+
+export interface RoleplayTurnResponse {
+  userTranscript: string;
+  pronunciationScore: number;
+  naturalnessScore: number;
+  wordAnalysis: WordPronunciationItem[];
+  grammarCorrection: string;
+  nativeAlternative: string;
+  nativeNote: string;
+  feedback: string;
+  aiDirectReplyVi: string;
+  aiVoiceMood: AiVoiceMood;
+  aiReply: string;
+  aiReplyPhonetic: string;
+  aiReplyTranslationVi: string;
+  suggestedReplies: Array<{ text: string; translationVi: string }>;
+  goalProgress: number;
+  xpEarned: number;
+}
+
+export interface ReflexEvaluateResponse {
+  userTranscript: string;
+  pronunciationScore: number;
+  relevanceScore: number;
+  wordAnalysis: WordPronunciationItem[];
+  nativeAlternative: string;
+  feedback: string;
+  xpEarned: number;
+}
+
+function langDisplayName(lang: RoleplayLanguage): string {
+  if (lang === 'zh') return 'Mandarin Chinese (Simplified)';
+  if (lang === 'ja') return 'Japanese';
+  return 'English';
+}
+
+function personalityDirective(personality: RoleplayPersonality): string {
+  switch (personality) {
+    case 'teasing':
+      return 'TEASING / CHEEKY ("Cợt nhả, trêu nhẹ kiểu bạn thân"): witty, playfully sarcastic, light-hearted teasing when the learner mispronounces a word or sounds stiff, using lively spoken Vietnamese (e.g. "Ê khoan nha...", "Đọc kiểu đó người ta tưởng...", "Haha cũng được đó nhưng...") while staying friendly and genuinely helpful.';
+    case 'excited':
+      return 'EXCITED / ENTHUSIASTIC ("Thích thú, hào hứng"): high-energy, super expressive, genuinely thrilled by the conversation, reacting with lively spoken Vietnamese ("Trời ơi xịn quá!", "Ôi nghe mê luôn á!", "Chỉnh nhẹ chỗ này nữa là 10 điểm luôn!").';
+    case 'serious':
+      return 'SERIOUS / PROFESSIONAL ("Nghiêm túc, thẳng thắn"): composed, realistic, focused like a real boss, interviewer, or strict coach. Gives direct, no-nonsense Vietnamese correction ("Chú ý chỗ này nhé...", "Trong tình huống thật câu này cần rõ âm cuối hơn...") and keeps the roleplay grounded and authentic.';
+    case 'playful':
+      return 'PLAYFUL / HUMOROUS ("Đùa vui, hài hước"): cheerful, witty, cracking light jokes and relatable real-life banter like chatting at a coffee shop, making corrections fun and memorable.';
+    default:
+      return 'NATURAL / REAL-LIFE ("Tự nhiên như ngoài đời"): relaxed, warm, authentic everyday conversational tone — sounds like a real human chatting face-to-face, NOT a textbook or robot.';
+  }
+}
+
+function clampScore(val: unknown, fallback: number): number {
+  if (typeof val === 'number' && Number.isFinite(val)) {
+    return Math.min(100, Math.max(0, Math.round(val)));
+  }
+  return fallback;
+}
+
+@Injectable()
+export class RoleplayService {
+  private readonly logger = new Logger(RoleplayService.name);
+
+  constructor(
+    private readonly configService: ConfigService,
+    private readonly usersService: UsersService,
+    private readonly srsService: SrsService,
+    @InjectModel(Vocab.name)
+    private readonly vocabModel: Model<VocabDocument>,
+  ) {}
+
+  listScenarios(params: {
+    language?: RoleplayLanguage;
+    category?: RoleplayCategory;
+    q?: string;
+  }) {
+    const q = params.q?.trim().toLowerCase() ?? '';
+    const scenarios = BUILTIN_ROLEPLAY_SCENARIOS.filter((s) => {
+      if (params.language && s.language !== params.language) return false;
+      if (params.category && s.category !== params.category) return false;
+      if (q) {
+        const hay = `${s.titleVi} ${s.titleEn} ${s.descriptionVi} ${s.descriptionEn} ${s.level}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    return {
+      categories: ROLEPLAY_CATEGORIES,
+      scenarios,
+    };
+  }
+
+  getScenarioById(id: string): RoleplayScenario {
+    const found = BUILTIN_ROLEPLAY_SCENARIOS.find((s) => s.id === id);
+    if (!found) {
+      throw new NotFoundException(`Roleplay scenario "${id}" not found`);
+    }
+    return found;
+  }
+
+  private async callGeminiJson<T>(
+    parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }>,
+  ): Promise<T> {
+    const apiKey = this.configService.get<string>('GEMINI_API_KEY')?.trim();
+    if (!apiKey) {
+      throw new BadRequestException(
+        'GEMINI_API_KEY is required in backend/.env for AI Roleplay.',
+      );
+    }
+    const primaryModel = this.configService.getOrThrow<string>('GEMINI_MODEL').trim();
+    const candidates = Array.from(
+      new Set([
+        primaryModel,
+        'gemini-2.5-flash',
+        'gemini-2.5-flash-lite',
+        'gemini-3.5-flash',
+        'gemini-3.1-flash-lite',
+      ]),
+    );
+
+    const requestBody = JSON.stringify({
+      contents: [{ parts }],
+      generationConfig: {
+        responseMimeType: 'application/json',
+        temperature: 0.5,
+      },
+    });
+
+    let lastStatus = 503;
+    let payload: {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    } | null = null;
+
+    for (let i = 0; i < candidates.length; i++) {
+      const model = candidates[i];
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+        apiKey,
+      )}`;
+      const maxAttempts = i === 0 ? 2 : 1;
+
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: requestBody,
+        });
+
+        if (response.ok) {
+          payload = (await response.json()) as {
+            candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+          };
+          if (i > 0) {
+            this.logger.log(`Gemini roleplay succeeded using fallback model "${model}"`);
+          }
+          break;
+        }
+
+        lastStatus = response.status;
+        const errBody = await response.text().catch(() => '');
+        const retryable = [429, 500, 502, 503, 504, 404].includes(response.status);
+
+        if (!retryable) {
+          this.logger.error(
+            `Gemini roleplay call failed on "${model}" (${response.status}): ${errBody}`,
+          );
+          throw new BadRequestException(
+            `Gemini AI request failed (HTTP ${response.status})`,
+          );
+        }
+
+        this.logger.warn(
+          `Gemini model "${model}" returned HTTP ${response.status} (attempt ${attempt}/${maxAttempts}), trying next...`,
+        );
+
+        if (attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 800));
+        }
+      }
+
+      if (payload) break;
+    }
+
+    if (!payload) {
+      throw new BadRequestException(
+        `Gemini AI đang quá tải tạm thời (HTTP ${lastStatus}). Vui lòng thử lại sau vài giây.`,
+      );
+    }
+
+    const raw = payload.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+    if (!raw) {
+      throw new BadRequestException('Gemini AI returned an empty response');
+    }
+
+    const cleaned = raw
+      .replace(/^```json\s*/i, '')
+      .replace(/^```\s*/i, '')
+      .replace(/\s*```$/, '');
+    try {
+      return JSON.parse(cleaned) as T;
+    } catch {
+      throw new BadRequestException('Failed to parse JSON from Gemini AI');
+    }
+  }
+
+  async generateCustomScenario(
+    dto: GenerateCustomScenarioDto,
+  ): Promise<RoleplayScenario> {
+    const topic = dto.topic.trim();
+    if (!topic) {
+      throw new BadRequestException('topic is required');
+    }
+    const targetLang = langDisplayName(dto.language);
+    const level =
+      dto.level ||
+      (dto.language === 'zh' ? 'HSK2' : dto.language === 'ja' ? 'N4' : 'B1');
+
+    const prompt = [
+      `Create a practical, engaging real-life language roleplay scenario in strict JSON.`,
+      `Target language: ${targetLang}. Level: ${level}. User's requested topic: "${topic}".`,
+      `Include:`,
+      `- 4-5 contextual multi-word "keyPhrases" (NOT single isolated words) useful in this exact scenario`,
+      `- 3 short progressive "shadowingDrills" (listen & repeat sentences)`,
+      `- 3 spontaneous "reflexPrompts" (quick-fire questions the AI might ask)`,
+      `For Chinese include Pinyin in "phonetic"/"openingPhonetic"; for Japanese include Hiragana/Romaji; for English include IPA.`,
+      `All "*Vi" fields MUST be natural Vietnamese.`,
+      `Return ONLY valid JSON with this exact schema:`,
+      `{`,
+      `  "titleVi": "...",`,
+      `  "titleEn": "...",`,
+      `  "descriptionVi": "...",`,
+      `  "descriptionEn": "...",`,
+      `  "emoji": "🎭",`,
+      `  "aiPersona": { "name": "...", "roleVi": "...", "roleEn": "...", "avatar": "🧑‍💼" },`,
+      `  "userRoleVi": "...",`,
+      `  "userRoleEn": "...",`,
+      `  "goalVi": "...",`,
+      `  "goalEn": "...",`,
+      `  "openingLine": "... (in ${targetLang})",`,
+      `  "openingPhonetic": "...",`,
+      `  "openingTranslationVi": "...",`,
+      `  "starterSuggestions": [{ "text": "...", "translationVi": "..." }],`,
+      `  "keyPhrases": [{ "phrase": "...", "phonetic": "...", "translationVi": "...", "usageNoteVi": "..." }],`,
+      `  "shadowingDrills": [{ "text": "...", "phonetic": "...", "translationVi": "...", "focusTipVi": "..." }],`,
+      `  "reflexPrompts": [{ "question": "...", "phonetic": "...", "translationVi": "...", "hintVi": "...", "sampleAnswer": "..." }]`,
+      `}`,
+    ].join('\n');
+
+    const generated = await this.callGeminiJson<Partial<RoleplayScenario>>([
+      { text: prompt },
+    ]);
+
+    const allowedCategories: RoleplayCategory[] = [
+      'interview',
+      'dining',
+      'travel',
+      'office',
+      'shopping',
+      'health',
+      'social',
+      'presentation',
+    ];
+    const category: RoleplayCategory = allowedCategories.includes(
+      dto.category as RoleplayCategory,
+    )
+      ? (dto.category as RoleplayCategory)
+      : 'social';
+
+    return {
+      id: `custom-${Date.now()}`,
+      language: dto.language,
+      category,
+      level,
+      emoji: generated.emoji || '🎭',
+      titleVi: generated.titleVi || topic,
+      titleEn: generated.titleEn || topic,
+      descriptionVi: generated.descriptionVi || topic,
+      descriptionEn: generated.descriptionEn || topic,
+      aiPersona: {
+        name: generated.aiPersona?.name || 'Alex',
+        roleVi: generated.aiPersona?.roleVi || 'Nhân vật AI',
+        roleEn: generated.aiPersona?.roleEn || 'AI Partner',
+        avatar: generated.aiPersona?.avatar || '🤖',
+      },
+      userRoleVi: generated.userRoleVi || 'Người học',
+      userRoleEn: generated.userRoleEn || 'Learner',
+      goalVi: generated.goalVi || 'Hoàn thành cuộc hội thoại tự nhiên.',
+      goalEn: generated.goalEn || 'Complete the conversation naturally.',
+      openingLine: generated.openingLine || 'Hello! How can I help you today?',
+      openingPhonetic: generated.openingPhonetic || '',
+      openingTranslationVi: generated.openingTranslationVi || '',
+      starterSuggestions: Array.isArray(generated.starterSuggestions)
+        ? generated.starterSuggestions.slice(0, 3)
+        : [],
+      keyPhrases: Array.isArray(generated.keyPhrases)
+        ? generated.keyPhrases.slice(0, 6)
+        : [],
+      shadowingDrills: Array.isArray(generated.shadowingDrills)
+        ? generated.shadowingDrills.slice(0, 4)
+        : [],
+      reflexPrompts: Array.isArray(generated.reflexPrompts)
+        ? generated.reflexPrompts.slice(0, 4)
+        : [],
+    };
+  }
+
+  async processRoleplayTurn(
+    userId: string,
+    dto: RoleplayTurnDto,
+  ): Promise<RoleplayTurnResponse> {
+    const hasAudio = Boolean(dto.audioBase64?.trim());
+    const hasText = Boolean(dto.userText?.trim());
+    if (!hasAudio && !hasText) {
+      throw new BadRequestException(
+        'Either audioBase64 or userText is required for a roleplay turn',
+      );
+    }
+
+    const targetLang = langDisplayName(dto.language);
+    const feedbackLang =
+      dto.feedbackLanguage === 'en' ? 'English' : 'Vietnamese';
+    const personality: RoleplayPersonality = dto.personality ?? 'natural';
+    const directViEnabled = dto.directVietnameseCoach !== false;
+
+    const historyText = (dto.history ?? [])
+      .slice(-8)
+      .map((m) => `${m.role === 'ai' ? dto.aiRole : dto.userRole}: ${m.text}`)
+      .join('\n');
+
+    const prompt = [
+      `You are a hyper-natural, expressive human roleplay partner AND live speaking coach talking face-to-face with a Vietnamese learner.`,
+      `Roleplay Character: "${dto.aiRole}" in scenario "${dto.scenarioTitle}". Learner is "${dto.userRole}". Goal: "${dto.goal}".`,
+      `ACTIVE PERSONALITY & SPEAKING STYLE: ${personalityDirective(personality)}`,
+      `Apply this exact personality to BOTH your Vietnamese live reaction ("aiDirectReplyVi") AND your in-character ${targetLang} reply ("aiReply")!`,
+      historyText ? `Conversation so far:\n${historyText}` : '',
+      hasAudio
+        ? `Listen carefully to the learner's recorded audio. They may speak ${targetLang}, mix Vietnamese if stuck, or mispronounce syllables. Transcribe EXACTLY what you hear into "userTranscript" (do not silently fix mistakes).`
+        : `Learner's message: "${dto.userText}" (copy to "userTranscript").`,
+      `Tasks:`,
+      `- Evaluate pronunciationScore (0-100) and naturalnessScore (0-100).`,
+      `- Provide "wordAnalysis": array of { "word", "status": "correct"|"mispronounced"|"missing", "spokenAs", "ipa", "tip" (short mouth/tone/stress tip in ${feedbackLang} for non-correct words) }.`,
+      `- Provide "grammarCorrection": corrected version in ${targetLang} if there is a grammar/wording error, or "" if already correct.`,
+      `- Provide "nativeAlternative": a natural, idiomatic Native-like way a native ${targetLang} speaker would say this in real life.`,
+      `- Provide "nativeNote": 1 concise sentence in ${feedbackLang} explaining why the Native-like phrasing sounds better.`,
+      `- Provide "feedback": 1-2 short coaching sentences in ${feedbackLang}.`,
+      directViEnabled
+        ? `- Provide "aiDirectReplyVi": ALWAYS speak directly to the learner in natural, conversational spoken Vietnamese (1-3 short sentences, matching the ACTIVE PERSONALITY, like a real person talking right next to them — NEVER robotic!). If they mispronounced any word, dropped ending sounds, hesitated, made a grammar slip, or spoke Vietnamese because they got stuck, react immediately right here in Vietnamese (e.g. gently tease / enthusiastically coach / seriously flag the exact sound or word, give the quick fix, then smoothly transition back into the roleplay). If they spoke great, give a brief lively in-character Vietnamese reaction before continuing.`
+        : `- Provide "aiDirectReplyVi": "" (empty string because direct Vietnamese live reaction is muted).`,
+      `- Provide "aiVoiceMood": pick the single best mood matching your tone in this turn from: "teasing" | "excited" | "serious" | "playful" | "warm" | "surprised".`,
+      `- Provide "aiReply": natural, realistic, human-sounding in-character reply in ${targetLang} (1-2 sentences) matching the ACTIVE PERSONALITY and advancing the real-life conversation toward the goal.`,
+      `- Provide "aiReplyPhonetic": Pinyin (for Chinese), Romaji/Hiragana (for Japanese), or "" (for English).`,
+      `- Provide "aiReplyTranslationVi": natural Vietnamese translation of aiReply.`,
+      `- Provide "suggestedReplies": 2-3 short, helpful suggested next replies for the learner ({ "text" in ${targetLang}, "translationVi" in Vietnamese }).`,
+      `- Provide "goalProgress": integer 0-100 estimating how close the learner is to completing the scenario goal.`,
+      `Return ONLY valid JSON with keys: userTranscript, pronunciationScore, naturalnessScore, wordAnalysis, grammarCorrection, nativeAlternative, nativeNote, feedback, aiDirectReplyVi, aiVoiceMood, aiReply, aiReplyPhonetic, aiReplyTranslationVi, suggestedReplies, goalProgress.`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const parts: Array<
+      { text: string } | { inlineData: { mimeType: string; data: string } }
+    > = [{ text: prompt }];
+
+    if (hasAudio && dto.audioBase64) {
+      const cleanBase64 = dto.audioBase64
+        .replace(/^data:[^,]+,/, '')
+        .replace(/\s+/g, '');
+      const normalizedMime =
+        (dto.mimeType || 'audio/webm').split(';')[0].trim() || 'audio/webm';
+      parts.push({
+        inlineData: {
+          mimeType: normalizedMime,
+          data: cleanBase64,
+        },
+      });
+    }
+
+    const parsed = await this.callGeminiJson<Partial<RoleplayTurnResponse>>(parts);
+
+    const xpEarned = 10;
+    await this.usersService.awardXpAndUpdateStreak(userId, xpEarned);
+
+    const allowedMoods: AiVoiceMood[] = [
+      'teasing',
+      'excited',
+      'serious',
+      'playful',
+      'warm',
+      'surprised',
+    ];
+    const aiVoiceMood: AiVoiceMood = allowedMoods.includes(
+      parsed.aiVoiceMood as AiVoiceMood,
+    )
+      ? (parsed.aiVoiceMood as AiVoiceMood)
+      : personality === 'natural'
+        ? 'warm'
+        : personality;
+
+    return {
+      userTranscript: (parsed.userTranscript || dto.userText || '').trim(),
+      pronunciationScore: clampScore(parsed.pronunciationScore, 80),
+      naturalnessScore: clampScore(parsed.naturalnessScore, 78),
+      wordAnalysis: Array.isArray(parsed.wordAnalysis)
+        ? parsed.wordAnalysis
+        : [],
+      grammarCorrection: (parsed.grammarCorrection || '').trim(),
+      nativeAlternative: (parsed.nativeAlternative || '').trim(),
+      nativeNote: (parsed.nativeNote || '').trim(),
+      feedback: (parsed.feedback || '').trim(),
+      aiDirectReplyVi: directViEnabled
+        ? (parsed.aiDirectReplyVi || '').trim()
+        : '',
+      aiVoiceMood,
+      aiReply: (parsed.aiReply || '').trim(),
+      aiReplyPhonetic: (parsed.aiReplyPhonetic || '').trim(),
+      aiReplyTranslationVi: (parsed.aiReplyTranslationVi || '').trim(),
+      suggestedReplies: Array.isArray(parsed.suggestedReplies)
+        ? parsed.suggestedReplies.slice(0, 3)
+        : [],
+      goalProgress: clampScore(parsed.goalProgress, 35),
+      xpEarned,
+    };
+  }
+
+  async evaluateReflex(
+    userId: string,
+    dto: ReflexEvaluateDto,
+  ): Promise<ReflexEvaluateResponse> {
+    const hasAudio = Boolean(dto.audioBase64?.trim());
+    const hasText = Boolean(dto.userText?.trim());
+    if (!hasAudio && !hasText) {
+      throw new BadRequestException(
+        'Either audioBase64 or userText is required',
+      );
+    }
+
+    const targetLang = langDisplayName(dto.language);
+    const feedbackLang =
+      dto.feedbackLanguage === 'en' ? 'English' : 'Vietnamese';
+
+    const prompt = [
+      `You are a fast-paced ${targetLang} Speaking Reflex Coach.`,
+      `Spontaneous question asked to learner: "${dto.question}"`,
+      dto.sampleAnswer ? `Reference good answer: "${dto.sampleAnswer}"` : '',
+      hasAudio
+        ? `Listen to the learner's recorded audio response and transcribe EXACTLY what they said into "userTranscript".`
+        : `Learner's response: "${dto.userText}" (copy to "userTranscript").`,
+      `Evaluate:`,
+      `- "pronunciationScore": integer 0-100`,
+      `- "relevanceScore": integer 0-100 (did they answer the question naturally and logically?)`,
+      `- "wordAnalysis": array of { "word", "status": "correct"|"mispronounced"|"missing", "spokenAs", "ipa", "tip" (in ${feedbackLang}) }`,
+      `- "nativeAlternative": a natural, Native-like answer in ${targetLang}`,
+      `- "feedback": 1-2 short encouraging coaching tips in ${feedbackLang}`,
+      `Return ONLY valid JSON with keys: userTranscript, pronunciationScore, relevanceScore, wordAnalysis, nativeAlternative, feedback.`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const parts: Array<
+      { text: string } | { inlineData: { mimeType: string; data: string } }
+    > = [{ text: prompt }];
+
+    if (hasAudio && dto.audioBase64) {
+      const cleanBase64 = dto.audioBase64
+        .replace(/^data:[^,]+,/, '')
+        .replace(/\s+/g, '');
+      const normalizedMime =
+        (dto.mimeType || 'audio/webm').split(';')[0].trim() || 'audio/webm';
+      parts.push({
+        inlineData: {
+          mimeType: normalizedMime,
+          data: cleanBase64,
+        },
+      });
+    }
+
+    const parsed = await this.callGeminiJson<Partial<ReflexEvaluateResponse>>(parts);
+    const xpEarned = 8;
+    await this.usersService.awardXpAndUpdateStreak(userId, xpEarned);
+
+    return {
+      userTranscript: (parsed.userTranscript || dto.userText || '').trim(),
+      pronunciationScore: clampScore(parsed.pronunciationScore, 80),
+      relevanceScore: clampScore(parsed.relevanceScore, 80),
+      wordAnalysis: Array.isArray(parsed.wordAnalysis)
+        ? parsed.wordAnalysis
+        : [],
+      nativeAlternative: (parsed.nativeAlternative || dto.sampleAnswer || '').trim(),
+      feedback: (parsed.feedback || '').trim(),
+      xpEarned,
+    };
+  }
+
+  async savePhraseToSrs(userId: string, dto: SavePhraseToSrsDto) {
+    const term = dto.phrase.trim();
+    if (!term) {
+      throw new BadRequestException('phrase is required');
+    }
+
+    const vocab = await this.vocabModel
+      .findOneAndUpdate(
+        { lessonId: null, term },
+        {
+          $set: {
+            phonetic: dto.phonetic?.trim() ?? '',
+            translation: dto.translationVi.trim(),
+            partOfSpeech: 'phrase',
+            exampleTranslation: dto.usageNoteVi?.trim() ?? '',
+          },
+          $setOnInsert: {
+            lessonId: null,
+            term,
+            audioUrl: '',
+            exampleSentence: '',
+            tags: ['phrasebook', ...(dto.scenarioId ? [dto.scenarioId] : [])],
+          },
+        },
+        { upsert: true, new: true },
+      )
+      .exec();
+
+    const card = await this.srsService.enrollCard(userId, String(vocab._id));
+    return { vocab, card };
+  }
+
+  async completeDrill(userId: string, dto: CompleteDrillDto) {
+    const xpEarned = dto.mode === 'roleplay' ? 30 : 25;
+    const updatedUser = await this.usersService.awardXpAndUpdateStreak(
+      userId,
+      xpEarned,
+    );
+    return {
+      completed: true,
+      mode: dto.mode,
+      xpEarned,
+      totalXp: updatedUser?.xp ?? 0,
+      streakCount: updatedUser?.streakCount ?? 0,
+    };
+  }
+}

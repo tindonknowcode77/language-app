@@ -1,0 +1,695 @@
+import type {
+  AuthSession,
+  AuthUser,
+  CefrLevel,
+  CompleteDrillResponse,
+  Course,
+  DictionaryEntry,
+  DictionaryLookupResult,
+  DictionarySearchResponse,
+  DictionaryStats,
+  DictionarySyncStatus,
+  GoogleAuthConfig,
+  Lesson,
+  LessonAttemptResponse,
+  LessonDetail,
+  LessonExercise,
+  ManagedUser,
+  ProgressSummary,
+  ReflexEvaluateResponse,
+  RoleplayCategory,
+  RoleplayLanguage,
+  RoleplayPersonality,
+  RoleplayScenario,
+  RoleplayScenariosResponse,
+  RoleplayTurnResponse,
+  SpeechEvaluation,
+  SrsDueCard,
+  UserRole,
+} from './types';
+
+function getApiBaseUrl(): string {
+  const url = process.env.NEXT_PUBLIC_API_URL;
+  if (!url) {
+    throw new Error('NEXT_PUBLIC_API_URL is not configured in .env.local');
+  }
+  return url.replace(/\/+$/, '');
+}
+
+interface ApiEnvelope<T> {
+  success?: boolean;
+  data?: T;
+  message?: string | string[];
+}
+
+async function request<T>(
+  path: string,
+  options: RequestInit = {},
+  token?: string,
+): Promise<T> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(options.headers as Record<string, string> | undefined),
+  };
+
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const response = await fetch(`${getApiBaseUrl()}${path}`, {
+    ...options,
+    headers,
+  });
+
+  const payload = (await response.json().catch(() => ({}))) as ApiEnvelope<T> & T;
+
+  if (!response.ok) {
+    const rawMsg = payload.message;
+    const message = Array.isArray(rawMsg)
+      ? rawMsg.join(', ')
+      : rawMsg || `Request failed (${response.status})`;
+    throw new Error(message);
+  }
+
+  return (payload.data !== undefined ? payload.data : payload) as T;
+}
+
+export const api = {
+  getGoogleConfig(): Promise<GoogleAuthConfig> {
+    return request<GoogleAuthConfig>('/auth/google/config');
+  },
+
+  login(email: string, password: string): Promise<AuthSession> {
+    return request<AuthSession>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+  },
+
+  register(payload: {
+    email: string;
+    password: string;
+    displayName: string;
+  }): Promise<AuthSession> {
+    return request<AuthSession>('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  loginAdmin(email: string, password: string): Promise<AuthSession> {
+    return request<AuthSession>('/auth/admin/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+  },
+
+  registerAdmin(payload: {
+    email: string;
+    password: string;
+    displayName: string;
+    adminSetupKey: string;
+  }): Promise<AuthSession> {
+    return request<AuthSession>('/auth/admin/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  loginWithGoogle(idToken: string, loginAs?: UserRole): Promise<AuthSession> {
+    return request<AuthSession>('/auth/google', {
+      method: 'POST',
+      body: JSON.stringify(loginAs ? { idToken, loginAs } : { idToken }),
+    });
+  },
+
+  getMe(token: string): Promise<AuthUser> {
+    return request<AuthUser>('/auth/me', {}, token);
+  },
+
+  completeOnboarding(
+    token: string,
+    body: {
+      targetLanguage: string;
+      level: CefrLevel;
+      dailyGoalMinutes: number;
+    },
+  ): Promise<AuthUser> {
+    return request<AuthUser>(
+      '/users/me/onboarding',
+      { method: 'PATCH', body: JSON.stringify(body) },
+      token,
+    );
+  },
+
+  listUsers(token: string): Promise<ManagedUser[]> {
+    return request<ManagedUser[]>('/users', {}, token);
+  },
+
+  updateUserRole(
+    token: string,
+    userId: string,
+    role: UserRole,
+  ): Promise<ManagedUser> {
+    return request<ManagedUser>(
+      `/users/${userId}/role`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ role }),
+      },
+      token,
+    );
+  },
+
+  getCourses(): Promise<Course[]> {
+    return request<Course[]>('/curriculum/courses');
+  },
+
+  getAdminCourses(token: string): Promise<Course[]> {
+    return request<Course[]>('/curriculum/admin/courses', {}, token);
+  },
+
+  dictionaryLookup(
+    token: string,
+    term: string,
+  ): Promise<DictionaryLookupResult> {
+    return request<DictionaryLookupResult>(
+      `/curriculum/admin/dictionary-lookup?term=${encodeURIComponent(term)}`,
+      {},
+      token,
+    );
+  },
+
+  createCourse(
+    token: string,
+    body: {
+      title: string;
+      description: string;
+      sourceLanguage: string;
+      targetLanguage: string;
+      level: string;
+      isPublished?: boolean;
+    },
+  ): Promise<Course> {
+    return request<Course>(
+      '/curriculum/courses',
+      { method: 'POST', body: JSON.stringify(body) },
+      token,
+    );
+  },
+
+  updateCourse(
+    token: string,
+    courseId: string,
+    body: Partial<Course>,
+  ): Promise<Course> {
+    return request<Course>(
+      `/curriculum/courses/${courseId}`,
+      { method: 'PATCH', body: JSON.stringify(body) },
+      token,
+    );
+  },
+
+  deleteCourse(token: string, courseId: string): Promise<unknown> {
+    return request(
+      `/curriculum/courses/${courseId}`,
+      { method: 'DELETE' },
+      token,
+    );
+  },
+
+  getCourseLessons(
+    courseId: string,
+  ): Promise<{ course: Course; lessons: Lesson[] }> {
+    return request<{ course: Course; lessons: Lesson[] }>(
+      `/curriculum/courses/${courseId}/lessons`,
+    );
+  },
+
+  createLesson(
+    token: string,
+    courseId: string,
+    body: {
+      title: string;
+      summary: string;
+      estimatedMinutes: number;
+      exercises?: LessonExercise[];
+    },
+  ): Promise<Lesson> {
+    return request<Lesson>(
+      `/curriculum/courses/${courseId}/lessons`,
+      { method: 'POST', body: JSON.stringify(body) },
+      token,
+    );
+  },
+
+  deleteLesson(token: string, lessonId: string): Promise<unknown> {
+    return request(
+      `/curriculum/lessons/${lessonId}`,
+      { method: 'DELETE' },
+      token,
+    );
+  },
+
+  addExercise(
+    token: string,
+    lessonId: string,
+    body: Omit<LessonExercise, 'id'>,
+  ): Promise<Lesson> {
+    return request<Lesson>(
+      `/curriculum/lessons/${lessonId}/exercises`,
+      { method: 'POST', body: JSON.stringify(body) },
+      token,
+    );
+  },
+
+  deleteExercise(
+    token: string,
+    lessonId: string,
+    exerciseId: string,
+  ): Promise<Lesson> {
+    return request<Lesson>(
+      `/curriculum/lessons/${lessonId}/exercises/${exerciseId}`,
+      { method: 'DELETE' },
+      token,
+    );
+  },
+
+  generateLessonWithAi(
+    token: string,
+    courseId: string,
+    body: {
+      topic: string;
+      level?: string;
+      vocabCount?: number;
+      exerciseCount?: number;
+    },
+  ): Promise<{ lesson: Lesson; vocabCount: number; exerciseCount: number }> {
+    return request(
+      `/curriculum/admin/courses/${courseId}/generate-lesson`,
+      { method: 'POST', body: JSON.stringify(body) },
+      token,
+    );
+  },
+
+  getLessonDetail(lessonId: string): Promise<LessonDetail> {
+    return request<LessonDetail>(`/curriculum/lessons/${lessonId}`);
+  },
+
+  createVocab(
+    token: string,
+    lessonId: string,
+    body: {
+      term: string;
+      phonetic: string;
+      translation: string;
+      partOfSpeech?: string;
+      audioUrl?: string;
+      exampleSentence: string;
+      exampleTranslation: string;
+    },
+  ): Promise<unknown> {
+    return request(
+      `/curriculum/lessons/${lessonId}/vocab`,
+      { method: 'POST', body: JSON.stringify(body) },
+      token,
+    );
+  },
+
+  bulkImportVocab(
+    token: string,
+    lessonId: string,
+    body: {
+      items: Array<{
+        term: string;
+        translation: string;
+        phonetic?: string;
+        partOfSpeech?: string;
+        audioUrl?: string;
+        exampleSentence?: string;
+        exampleTranslation?: string;
+      }>;
+      autoEnrichAudio?: boolean;
+    },
+  ): Promise<{ importedCount: number }> {
+    return request(
+      `/curriculum/lessons/${lessonId}/vocab/bulk`,
+      { method: 'POST', body: JSON.stringify(body) },
+      token,
+    );
+  },
+
+  deleteVocab(token: string, vocabId: string): Promise<unknown> {
+    return request(`/curriculum/vocab/${vocabId}`, { method: 'DELETE' }, token);
+  },
+
+  getDueCards(token: string, limit = 20): Promise<SrsDueCard[]> {
+    return request<SrsDueCard[]>(`/srs/due?limit=${limit}`, {}, token);
+  },
+
+  enrollSrsCard(token: string, vocabId: string): Promise<unknown> {
+    return request(
+      '/srs/enroll',
+      {
+        method: 'POST',
+        body: JSON.stringify({ vocabId }),
+      },
+      token,
+    );
+  },
+
+  reviewSrsCard(
+    token: string,
+    cardId: string,
+    quality: number,
+  ): Promise<unknown> {
+    return request(
+      `/srs/cards/${cardId}/review`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ quality }),
+      },
+      token,
+    );
+  },
+
+  recordAttempt(
+    token: string,
+    body: {
+      lessonId: string;
+      totalQuestions: number;
+      correctAnswers: number;
+      durationSeconds: number;
+    },
+  ): Promise<LessonAttemptResponse> {
+    return request<LessonAttemptResponse>(
+      '/progress/attempts',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+      token,
+    );
+  },
+
+  getProgressSummary(token: string): Promise<ProgressSummary> {
+    return request<ProgressSummary>('/progress/summary', {}, token);
+  },
+
+  evaluateSpeech(
+    token: string,
+    body: {
+      targetText: string;
+      spokenText: string;
+      language?: string;
+      feedbackLanguage?: 'vi' | 'en';
+    },
+  ): Promise<SpeechEvaluation> {
+    return request<SpeechEvaluation>(
+      '/ai-speech/evaluate',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+      token,
+    );
+  },
+
+  analyzeRecordedAudio(
+    token: string,
+    body: {
+      targetText: string;
+      audioBase64: string;
+      mimeType: string;
+      language?: string;
+      feedbackLanguage?: 'vi' | 'en';
+    },
+  ): Promise<SpeechEvaluation> {
+    return request<SpeechEvaluation>(
+      '/ai-speech/analyze-audio',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+      token,
+    );
+  },
+
+  getDictionaryStats(): Promise<DictionaryStats> {
+    return request<DictionaryStats>('/dictionary/stats');
+  },
+
+  searchDictionary(params: {
+    q?: string;
+    language?: 'en' | 'zh' | 'ja';
+    level?: string;
+    letter?: string;
+    hasDefinition?: boolean;
+    page?: number;
+    limit?: number;
+  }): Promise<DictionarySearchResponse> {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set('q', params.q);
+    if (params.language) qs.set('language', params.language);
+    if (params.level) qs.set('level', params.level);
+    if (params.letter) qs.set('letter', params.letter);
+    if (params.hasDefinition) qs.set('hasDefinition', 'true');
+    if (params.page) qs.set('page', String(params.page));
+    if (params.limit) qs.set('limit', String(params.limit));
+    return request<DictionarySearchResponse>(
+      `/dictionary/search?${qs.toString()}`,
+    );
+  },
+
+  getRandomDictionaryWords(
+    count = 8,
+    hasDefinition = true,
+    language?: 'en' | 'zh' | 'ja',
+    level?: string,
+  ): Promise<DictionaryEntry[]> {
+    const qs = new URLSearchParams({
+      count: String(count),
+      hasDefinition: String(hasDefinition),
+    });
+    if (language) qs.set('language', language);
+    if (level) qs.set('level', level);
+    return request<DictionaryEntry[]>(`/dictionary/random?${qs.toString()}`);
+  },
+
+  getDictionaryWord(
+    word: string,
+    enrich = true,
+    translateVi = true,
+    language?: 'en' | 'zh' | 'ja',
+  ): Promise<DictionaryEntry> {
+    const qs = new URLSearchParams({
+      enrich: String(enrich),
+      translateVi: String(translateVi),
+    });
+    if (language) qs.set('language', language);
+    return request<DictionaryEntry>(
+      `/dictionary/word/${encodeURIComponent(word)}?${qs.toString()}`,
+    );
+  },
+
+  retranslateDictionaryWordVi(
+    word: string,
+    language?: 'en' | 'zh' | 'ja',
+  ): Promise<DictionaryEntry> {
+    const suffix = language ? `?language=${language}` : '';
+    return request<DictionaryEntry>(
+      `/dictionary/word/${encodeURIComponent(word)}/translate-vi${suffix}`,
+      { method: 'POST' },
+    );
+  },
+
+  addDictionaryWordToSrs(
+    token: string,
+    word: string,
+    language?: 'en' | 'zh' | 'ja',
+  ): Promise<{ entry: DictionaryEntry }> {
+    const suffix = language ? `?language=${language}` : '';
+    return request<{ entry: DictionaryEntry }>(
+      `/dictionary/word/${encodeURIComponent(word)}/srs${suffix}`,
+      { method: 'POST' },
+      token,
+    );
+  },
+
+  startDictionarySync(
+    token: string,
+    body: {
+      source: 'webster' | 'wordlist' | 'hsk' | 'jlpt' | 'both' | 'all' | 'custom';
+      limit?: number;
+      customUrl?: string;
+    },
+  ): Promise<{ started: boolean; status: DictionarySyncStatus }> {
+    return request<{ started: boolean; status: DictionarySyncStatus }>(
+      '/dictionary/admin/sync',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+      token,
+    );
+  },
+
+  getDictionarySyncStatus(token: string): Promise<DictionaryStats> {
+    return request<DictionaryStats>('/dictionary/admin/sync-status', {}, token);
+  },
+
+  importDictionaryToLesson(
+    token: string,
+    body: {
+      lessonId: string;
+      words?: string[];
+      language?: 'en' | 'zh' | 'ja';
+      level?: string;
+      query?: string;
+      letter?: string;
+      hasDefinitionOnly?: boolean;
+      random?: boolean;
+      limit?: number;
+      autoEnrichAudio?: boolean;
+      autoTranslateVi?: boolean;
+    },
+  ): Promise<{ importedCount: number }> {
+    return request<{ importedCount: number }>(
+      '/dictionary/admin/import-to-lesson',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+      token,
+    );
+  },
+
+  listRoleplayScenarios(params?: {
+    language?: RoleplayLanguage;
+    category?: RoleplayCategory;
+    q?: string;
+  }): Promise<RoleplayScenariosResponse> {
+    const qs = new URLSearchParams();
+    if (params?.language) qs.set('language', params.language);
+    if (params?.category) qs.set('category', params.category);
+    if (params?.q) qs.set('q', params.q);
+    const query = qs.toString();
+    return request<RoleplayScenariosResponse>(
+      `/roleplay/scenarios${query ? `?${query}` : ''}`,
+    );
+  },
+
+  getRoleplayScenario(id: string): Promise<RoleplayScenario> {
+    return request<RoleplayScenario>(
+      `/roleplay/scenarios/${encodeURIComponent(id)}`,
+    );
+  },
+
+  generateCustomRoleplayScenario(
+    token: string,
+    body: {
+      topic: string;
+      language: RoleplayLanguage;
+      level?: string;
+      category?: string;
+    },
+  ): Promise<RoleplayScenario> {
+    return request<RoleplayScenario>(
+      '/roleplay/custom-scenario',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+      token,
+    );
+  },
+
+  sendRoleplayTurn(
+    token: string,
+    body: {
+      scenarioId?: string;
+      scenarioTitle: string;
+      aiRole: string;
+      userRole: string;
+      goal: string;
+      language: RoleplayLanguage;
+      feedbackLanguage?: 'vi' | 'en';
+      personality?: RoleplayPersonality;
+      directVietnameseCoach?: boolean;
+      userText?: string;
+      audioBase64?: string;
+      mimeType?: string;
+      history?: Array<{ role: 'ai' | 'user'; text: string }>;
+    },
+  ): Promise<RoleplayTurnResponse> {
+    return request<RoleplayTurnResponse>(
+      '/roleplay/turn',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+      token,
+    );
+  },
+
+  evaluateRoleplayReflex(
+    token: string,
+    body: {
+      question: string;
+      sampleAnswer?: string;
+      language: RoleplayLanguage;
+      feedbackLanguage?: 'vi' | 'en';
+      personality?: RoleplayPersonality;
+      directVietnameseCoach?: boolean;
+      userText?: string;
+      audioBase64?: string;
+      mimeType?: string;
+    },
+  ): Promise<ReflexEvaluateResponse> {
+    return request<ReflexEvaluateResponse>(
+      '/roleplay/reflex-evaluate',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+      token,
+    );
+  },
+
+  saveRoleplayPhraseToSrs(
+    token: string,
+    body: {
+      phrase: string;
+      phonetic?: string;
+      translationVi: string;
+      usageNoteVi?: string;
+      scenarioId?: string;
+    },
+  ): Promise<{ vocab: unknown; card: unknown }> {
+    return request<{ vocab: unknown; card: unknown }>(
+      '/roleplay/phrase-to-srs',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+      token,
+    );
+  },
+
+  completeRoleplayDrill(
+    token: string,
+    body: {
+      mode: 'shadowing' | 'reflex' | 'roleplay';
+      scenarioId?: string;
+    },
+  ): Promise<CompleteDrillResponse> {
+    return request<CompleteDrillResponse>(
+      '/roleplay/complete-drill',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+      token,
+    );
+  },
+};

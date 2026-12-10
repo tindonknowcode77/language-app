@@ -1,0 +1,296 @@
+require('dotenv').config();
+const WebSocket = require('ws');
+const { PERSONAS } = require('./personas');
+
+// Dùng WS_PROXY_PORT (mặc định 8080) để không trùng với PORT=3000 của NestJS backend
+const PORT = Number(process.env.WS_PROXY_PORT || 8080);
+const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
+
+const LIVE_MODEL_CANDIDATES = [
+  process.env.GEMINI_LIVE_MODEL || 'models/gemini-2.5-flash-native-audio-latest',
+  'models/gemini-2.5-flash-native-audio-preview-12-2025',
+  'models/gemini-3.1-flash-live-preview',
+].filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx);
+
+const GEMINI_WS_URL = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(
+  GEMINI_API_KEY,
+)}`;
+
+if (!GEMINI_API_KEY) {
+  console.error('❌ Thiếu GEMINI_API_KEY trong backend/.env!');
+  process.exit(1);
+}
+
+const wss = new WebSocket.Server({ port: PORT });
+console.log(`🚀 WebSocket Proxy (Gemini Live) đang chạy tại ws://localhost:${PORT}`);
+
+wss.on('connection', (clientWs) => {
+  console.log('📱 Client đã kết nối tới WebSocket Proxy.');
+
+  let geminiWs = null;
+  let currentPersonaKey = 'chill';
+  let currentScenarioContext = '';
+  let currentModelIndex = 0;
+  let isGeminiReady = false;
+  let pendingClientMessages = [];
+  let recentTranscripts = []; // Lưu 6 lượt gần nhất để giữ ngữ cảnh khi đổi giọng nóng
+  let currentInputBuffer = '';
+  let currentOutputBuffer = '';
+
+  function sendToClient(obj) {
+    if (clientWs.readyState === WebSocket.OPEN) {
+      clientWs.send(JSON.stringify(obj));
+    }
+  }
+
+  function pushTranscript(role, text) {
+    const cleaned = String(text || '').trim();
+    if (!cleaned) return;
+    recentTranscripts.push({ role, text: cleaned });
+    if (recentTranscripts.length > 6) {
+      recentTranscripts = recentTranscripts.slice(-6);
+    }
+  }
+
+  function buildSystemInstruction(persona) {
+    const parts = [persona.systemInstruction];
+    if (currentScenarioContext) {
+      parts.push(`\n--- NGỮ CẢNH ROLEPLAY HIỆN TẠI ---\n${currentScenarioContext}`);
+    }
+    return parts.join('\n');
+  }
+
+  function connectToGemini(personaKey, modelIndex = 0, preserveHistory = false) {
+    const persona = PERSONAS[personaKey] || PERSONAS.chill;
+    currentPersonaKey = persona.id;
+    currentModelIndex = modelIndex;
+    isGeminiReady = false;
+
+    if (geminiWs && geminiWs.readyState !== WebSocket.CLOSED) {
+      geminiWs.removeAllListeners();
+      try {
+        geminiWs.close();
+      } catch {
+        // ignore
+      }
+    }
+
+    const modelName = LIVE_MODEL_CANDIDATES[modelIndex] || LIVE_MODEL_CANDIDATES[0];
+    console.log(
+      `🔄 Kết nối Gemini Live [${modelName}] — Nhân vật: ${persona.name} (Giọng: ${persona.voiceName})`,
+    );
+
+    const ws = new WebSocket(GEMINI_WS_URL);
+    geminiWs = ws;
+
+    ws.on('open', () => {
+      const setupMessage = {
+        setup: {
+          model: modelName,
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: {
+                  voiceName: persona.voiceName,
+                },
+              },
+            },
+          },
+          inputAudioTranscription: {},
+          outputAudioTranscription: {},
+          systemInstruction: {
+            parts: [{ text: buildSystemInstruction(persona) }],
+          },
+        },
+      };
+
+      ws.send(JSON.stringify(setupMessage));
+    });
+
+    ws.on('message', (data) => {
+      const textData = Buffer.isBuffer(data) ? data.toString('utf8') : String(data);
+      let parsed;
+      try {
+        parsed = JSON.parse(textData);
+      } catch {
+        return;
+      }
+
+      // 1. Khi Gemini xác nhận setupComplete -> Báo Client đã sẵn sàng / đổi giọng xong
+      if (parsed.setupComplete) {
+        isGeminiReady = true;
+        console.log(`✅ Đã sẵn sàng giọng ${persona.voiceName} (${modelName})`);
+
+        // Giữ ngữ cảnh hội thoại trước đó khi đổi giọng nóng
+        if (preserveHistory && recentTranscripts.length > 0) {
+          const summaryLines = recentTranscripts
+            .map((t) => `${t.role === 'user' ? 'Người học' : 'AI'}: ${t.text}`)
+            .join('\n');
+          ws.send(
+            JSON.stringify({
+              clientContent: {
+                turns: [
+                  {
+                    role: 'user',
+                    parts: [
+                      {
+                        text: `[Hệ thống: Người dùng vừa đổi sang giọng/nhân vật "${persona.name}". Dưới đây là nội dung cuộc trò chuyện ngay trước đó để bạn nhớ mạch nói chuyện, hãy giữ đúng tính cách mới và tiếp tục tự nhiên khi người dùng nói tiếp:\n${summaryLines}]`,
+                      },
+                    ],
+                  },
+                ],
+                turnComplete: false,
+              },
+            }),
+          );
+        }
+
+        sendToClient({
+          type: 'PERSONA_CHANGED',
+          model: modelName,
+          persona: {
+            id: persona.id,
+            name: persona.name,
+            emoji: persona.emoji,
+            tagline: persona.tagline,
+            voiceName: persona.voiceName,
+          },
+        });
+
+        // Xả các gói tin âm thanh/text bị kẹt khi đang đổi giọng
+        while (pendingClientMessages.length > 0 && ws.readyState === WebSocket.OPEN) {
+          const queued = pendingClientMessages.shift();
+          ws.send(queued);
+        }
+        return;
+      }
+
+      // 2. Thu thập transcript để giữ ngữ cảnh khi đổi giọng nóng
+      const sc = parsed.serverContent;
+      if (sc?.inputTranscription?.text) {
+        currentInputBuffer += sc.inputTranscription.text;
+      }
+      if (sc?.outputTranscription?.text) {
+        currentOutputBuffer += sc.outputTranscription.text;
+      }
+      if (sc?.turnComplete) {
+        if (currentInputBuffer.trim()) {
+          pushTranscript('user', currentInputBuffer);
+          currentInputBuffer = '';
+        }
+        if (currentOutputBuffer.trim()) {
+          pushTranscript('ai', currentOutputBuffer);
+          currentOutputBuffer = '';
+        }
+      }
+
+      // 3. Chuyển tiếp toàn bộ dữ liệu Audio/Transcription từ Gemini về Client
+      if (clientWs.readyState === WebSocket.OPEN) {
+        clientWs.send(textData);
+      }
+    });
+
+    ws.on('close', (code, reasonBuf) => {
+      const reason = Buffer.isBuffer(reasonBuf)
+        ? reasonBuf.toString('utf8')
+        : String(reasonBuf || '');
+      console.log(`⚠️ Kết nối Gemini đóng (${code}): ${reason}`);
+
+      // Nếu chưa setupComplete mà bị đóng (model quá tải / không hỗ trợ), tự fallback sang model dự phòng
+      if (!isGeminiReady && modelIndex + 1 < LIVE_MODEL_CANDIDATES.length) {
+        console.log(
+          `🔁 Thử chuyển sang model dự phòng: ${LIVE_MODEL_CANDIDATES[modelIndex + 1]}`,
+        );
+        connectToGemini(currentPersonaKey, modelIndex + 1, preserveHistory);
+        return;
+      }
+
+      isGeminiReady = false;
+      sendToClient({
+        type: 'GEMINI_CLOSED',
+        code,
+        reason: reason || 'Kết nối Gemini Live đã đóng.',
+      });
+    });
+
+    ws.on('error', (err) => {
+      console.error('❌ Lỗi Gemini WebSocket:', err.message);
+      sendToClient({
+        type: 'ERROR',
+        message: `Lỗi kết nối Gemini Live: ${err.message}`,
+      });
+    });
+  }
+
+  // Gửi danh sách nhân vật ngay khi Client kết nối
+  sendToClient({
+    type: 'PERSONAS_LIST',
+    personas: Object.values(PERSONAS).map((p) => ({
+      id: p.id,
+      name: p.name,
+      emoji: p.emoji,
+      tagline: p.tagline,
+      voiceName: p.voiceName,
+    })),
+  });
+
+  // Nhận lệnh & audio từ Client (Web / Mobile)
+  clientWs.on('message', (rawData) => {
+    try {
+      const msgString = Buffer.isBuffer(rawData)
+        ? rawData.toString('utf8')
+        : String(rawData);
+      const parsed = JSON.parse(msgString);
+
+      // 1. Khởi tạo phiên hoặc đổi nhân vật/giọng nói nóng
+      if (parsed.type === 'START_SESSION' || parsed.type === 'SWITCH_PERSONA') {
+        const targetPersona = parsed.personaId || currentPersonaKey;
+        if (!PERSONAS[targetPersona]) {
+          sendToClient({ type: 'ERROR', message: 'Nhân vật không tồn tại.' });
+          return;
+        }
+        if (typeof parsed.scenarioContext === 'string') {
+          currentScenarioContext = parsed.scenarioContext;
+        }
+        const preserveHistory = parsed.type === 'SWITCH_PERSONA';
+        connectToGemini(targetPersona, 0, preserveHistory);
+        return;
+      }
+
+      // 2. Xóa lịch sử cuộc trò chuyện tạm
+      if (parsed.type === 'RESET_HISTORY') {
+        recentTranscripts = [];
+        currentInputBuffer = '';
+        currentOutputBuffer = '';
+        return;
+      }
+
+      // 3. Nếu client gửi audio/text trước khi bấm START_SESSION -> tự mở kết nối mặc định
+      if (!geminiWs) {
+        connectToGemini(currentPersonaKey, 0, false);
+      }
+
+      // 4. Chuyển tiếp gói tin âm thanh (realtimeInput) hoặc văn bản (clientContent)
+      if (isGeminiReady && geminiWs && geminiWs.readyState === WebSocket.OPEN) {
+        geminiWs.send(msgString);
+      } else if (pendingClientMessages.length < 20) {
+        pendingClientMessages.push(msgString);
+      }
+    } catch (err) {
+      console.error('Lỗi phân tích gói tin từ Client:', err.message);
+    }
+  });
+
+  clientWs.on('close', () => {
+    console.log('👋 Client ngắt kết nối khỏi Proxy.');
+    if (geminiWs && geminiWs.readyState !== WebSocket.CLOSED) {
+      geminiWs.removeAllListeners();
+      try {
+        geminiWs.close();
+      } catch {
+        // ignore
+      }
+    }
+  });
+});
