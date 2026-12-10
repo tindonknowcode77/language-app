@@ -7,10 +7,20 @@ const PORT = Number(process.env.WS_PROXY_PORT || 8080);
 const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
 
 const LIVE_MODEL_CANDIDATES = [
-  process.env.GEMINI_LIVE_MODEL || 'models/gemini-2.5-flash-native-audio-latest',
-  'models/gemini-2.5-flash-native-audio-preview-12-2025',
+  process.env.GEMINI_LIVE_MODEL || 'models/gemini-4-live',
   'models/gemini-3.1-flash-live-preview',
+  'models/gemini-2.5-flash-native-audio-latest',
 ].filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx);
+
+function buildThinkingConfig(modelName) {
+  if (modelName.includes('gemini-4')) {
+    return { thinkingLevel: 'MINIMAL' };
+  }
+  if (modelName.includes('gemini-3.8')) {
+    return undefined;
+  }
+  return { thinkingBudget: 0 };
+}
 
 const GEMINI_WS_URL = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(
   GEMINI_API_KEY,
@@ -21,7 +31,7 @@ if (!GEMINI_API_KEY) {
   process.exit(1);
 }
 
-const wss = new WebSocket.Server({ port: PORT });
+const wss = new WebSocket.Server({ port: PORT, perMessageDeflate: false });
 console.log(`🚀 WebSocket Proxy (Gemini Live) đang chạy tại ws://localhost:${PORT}`);
 
 wss.on('connection', (clientWs) => {
@@ -80,21 +90,36 @@ wss.on('connection', (clientWs) => {
       `🔄 Kết nối Gemini Live [${modelName}] — Nhân vật: ${persona.name} (Giọng: ${persona.voiceName})`,
     );
 
-    const ws = new WebSocket(GEMINI_WS_URL);
+    const ws = new WebSocket(GEMINI_WS_URL, { perMessageDeflate: false });
     geminiWs = ws;
 
     ws.on('open', () => {
+      const thinkingConfig = buildThinkingConfig(modelName);
+      const generationConfig = {
+        responseModalities: ['AUDIO'],
+        speechConfig: {
+          voiceConfig: {
+            prebuiltVoiceConfig: {
+              voiceName: persona.voiceName,
+            },
+          },
+        },
+      };
+      if (thinkingConfig) {
+        generationConfig.thinkingConfig = thinkingConfig;
+      }
+
       const setupMessage = {
         setup: {
           model: modelName,
-          generationConfig: {
-            responseModalities: ['AUDIO'],
-            speechConfig: {
-              voiceConfig: {
-                prebuiltVoiceConfig: {
-                  voiceName: persona.voiceName,
-                },
-              },
+          generationConfig,
+          realtimeInputConfig: {
+            automaticActivityDetection: {
+              disabled: false,
+              startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH',
+              endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH',
+              prefixPaddingMs: 50,
+              silenceDurationMs: 250,
             },
           },
           inputAudioTranscription: {},

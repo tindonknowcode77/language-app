@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import { WordPronunciationItem } from '../ai-speech/ai-speech.service';
 import { Vocab, VocabDocument } from '../curriculum/schemas/vocab.schema';
 import { SrsService } from '../srs/srs.service';
@@ -16,8 +16,13 @@ import {
   GenerateCustomScenarioDto,
   ReflexEvaluateDto,
   RoleplayTurnDto,
+  SaveLiveSessionDto,
   SavePhraseToSrsDto,
 } from './dto/roleplay.dto';
+import {
+  LiveSession,
+  LiveSessionDocument,
+} from './schemas/live-session.schema';
 import {
   BUILTIN_ROLEPLAY_SCENARIOS,
   ROLEPLAY_CATEGORIES,
@@ -108,6 +113,8 @@ export class RoleplayService {
     private readonly srsService: SrsService,
     @InjectModel(Vocab.name)
     private readonly vocabModel: Model<VocabDocument>,
+    @InjectModel(LiveSession.name)
+    private readonly liveSessionModel: Model<LiveSessionDocument>,
   ) {}
 
   listScenarios(params: {
@@ -577,5 +584,88 @@ export class RoleplayService {
       totalXp: updatedUser?.xp ?? 0,
       streakCount: updatedUser?.streakCount ?? 0,
     };
+  }
+
+  async listLiveSessions(userId: string) {
+    return this.liveSessionModel
+      .find({ userId: new Types.ObjectId(userId) })
+      .sort({ createdAt: -1 })
+      .limit(30)
+      .lean()
+      .exec();
+  }
+
+  async saveLiveSession(userId: string, dto: SaveLiveSessionDto) {
+    const cleanMessages = (dto.messages ?? [])
+      .map((m) => ({
+        role: m.role,
+        text: m.text.trim(),
+        personaName: m.personaName?.trim(),
+        voiceName: m.voiceName?.trim(),
+      }))
+      .filter((m) => m.text.length > 0 && m.role !== 'system');
+
+    if (cleanMessages.length === 0) {
+      throw new BadRequestException(
+        'Không có nội dung hội thoại nào để lưu.',
+      );
+    }
+
+    const fixes: string[] = [];
+    for (const m of cleanMessages) {
+      if (m.role === 'ai') {
+        const matches = m.text.matchAll(/\[FIX:\s*([^\]]+)\]/gi);
+        for (const match of matches) {
+          const val = match[1]?.trim();
+          if (val && !fixes.includes(val)) {
+            fixes.push(val);
+          }
+        }
+      }
+    }
+
+    const firstUser = cleanMessages.find((m) => m.role === 'user')?.text ?? '';
+    const autoTitle =
+      dto.title?.trim() ||
+      (firstUser
+        ? firstUser.slice(0, 56) + (firstUser.length > 56 ? '...' : '')
+        : `Hội thoại cùng ${dto.personaName || 'Heo'}`);
+
+    const session = await this.liveSessionModel.create({
+      userId: new Types.ObjectId(userId),
+      title: autoTitle,
+      personaId: dto.personaId || 'chill',
+      personaName: dto.personaName || 'Heo Vui Tính',
+      voiceName: dto.voiceName || 'Puck',
+      durationSeconds: Math.max(0, Math.round(dto.durationSeconds ?? 0)),
+      messages: cleanMessages,
+      fixes,
+    });
+
+    const xpEarned = cleanMessages.length >= 2 ? 15 : 0;
+    if (xpEarned > 0) {
+      await this.usersService.awardXpAndUpdateStreak(userId, xpEarned);
+    }
+
+    return {
+      session: session.toObject(),
+      xpEarned,
+    };
+  }
+
+  async deleteLiveSession(userId: string, sessionId: string) {
+    if (!Types.ObjectId.isValid(sessionId)) {
+      throw new BadRequestException('Invalid session ID');
+    }
+    const deleted = await this.liveSessionModel
+      .findOneAndDelete({
+        _id: new Types.ObjectId(sessionId),
+        userId: new Types.ObjectId(userId),
+      })
+      .exec();
+    if (!deleted) {
+      throw new NotFoundException('Saved conversation not found');
+    }
+    return { deleted: true, id: sessionId };
   }
 }

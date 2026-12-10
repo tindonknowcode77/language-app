@@ -16,6 +16,9 @@ interface PigCoachMascotProps {
   locale: Locale;
   audioLevel?: number; // 0..1 live mic energy while listening
   message?: string;
+  size?: 'default' | 'hero';
+  hideBubble?: boolean;
+  hideStatus?: boolean;
 }
 
 const POKE_LINES_VI = [
@@ -37,7 +40,11 @@ export function PigCoachMascot({
   locale,
   audioLevel = 0,
   message,
+  size = 'default',
+  hideBubble = false,
+  hideStatus = false,
 }: PigCoachMascotProps) {
+  const isHero = size === 'hero';
   const [pokeIndex, setPokeIndex] = useState<number | null>(null);
   const [pokeBounce, setPokeBounce] = useState(false);
 
@@ -115,12 +122,24 @@ export function PigCoachMascot({
   return (
     <div className="flex flex-col items-center select-none">
       {/* Speech Bubble */}
-      <div className="relative mb-2 max-w-[260px] rounded-2xl bg-white/95 border border-pink-200 px-3.5 py-2 text-center shadow-sm">
-        <p className="text-xs font-semibold text-slate-700 leading-snug">
+      {!hideBubble && (
+      <div
+        className={`relative mb-3 rounded-2xl bg-white/95 border border-pink-200 text-center shadow-sm ${
+          isHero
+            ? 'max-w-lg px-5 py-3 shadow-md'
+            : 'max-w-[260px] px-3.5 py-2'
+        }`}
+      >
+        <p
+          className={`font-semibold text-slate-700 leading-snug ${
+            isHero ? 'text-sm sm:text-base' : 'text-xs'
+          }`}
+        >
           {defaultBubble}
         </p>
         <div className="absolute left-1/2 -bottom-1.5 h-3 w-3 -translate-x-1/2 rotate-45 bg-white border-r border-b border-pink-200" />
       </div>
+      )}
 
       {/* Animated Pig Stage */}
       <button
@@ -137,25 +156,41 @@ export function PigCoachMascot({
         {/* Sound Ripples when Listening */}
         {mood === 'listening' && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            <span className="absolute h-32 w-32 rounded-full bg-rose-400/30 animate-pig-ripple" />
-            <span className="absolute h-32 w-32 rounded-full bg-pink-400/25 animate-pig-ripple-delay" />
+            <span
+              className={`absolute rounded-full bg-rose-400/30 animate-pig-ripple ${
+                isHero ? 'h-60 w-60 sm:h-68 sm:w-68' : 'h-32 w-32'
+              }`}
+            />
+            <span
+              className={`absolute rounded-full bg-pink-400/25 animate-pig-ripple-delay ${
+                isHero ? 'h-60 w-60 sm:h-68 sm:w-68' : 'h-32 w-32'
+              }`}
+            />
           </div>
         )}
 
         {/* Happy Sparkles */}
         {(mood === 'happy' || pokeBounce) && (
           <div className="pointer-events-none absolute inset-0">
-            <span className="absolute -top-1 left-2 text-amber-400 text-lg animate-pig-sparkle">
+            <span
+              className={`absolute -top-1 left-2 text-amber-400 animate-pig-sparkle ${
+                isHero ? 'text-3xl' : 'text-lg'
+              }`}
+            >
               ✦
             </span>
             <span
-              className="absolute top-3 right-1 text-pink-500 text-base animate-pig-sparkle"
+              className={`absolute top-4 right-1 text-pink-500 animate-pig-sparkle ${
+                isHero ? 'text-2xl' : 'text-base'
+              }`}
               style={{ animationDelay: '0.4s' }}
             >
               ★
             </span>
             <span
-              className="absolute bottom-8 -left-1 text-emerald-500 text-sm animate-pig-sparkle"
+              className={`absolute bottom-10 -left-1 text-emerald-500 animate-pig-sparkle ${
+                isHero ? 'text-xl' : 'text-sm'
+              }`}
               style={{ animationDelay: '0.8s' }}
             >
               ✦
@@ -166,11 +201,17 @@ export function PigCoachMascot({
         {/* Musical Notes when Speaking */}
         {mood === 'speaking' && (
           <div className="pointer-events-none absolute inset-0">
-            <span className="absolute top-2 right-2 text-blue-500 font-bold text-base animate-pig-note">
+            <span
+              className={`absolute top-2 right-2 text-blue-500 font-bold animate-pig-note ${
+                isHero ? 'text-3xl' : 'text-base'
+              }`}
+            >
               ♪
             </span>
             <span
-              className="absolute top-8 -right-1 text-indigo-500 font-bold text-sm animate-pig-note"
+              className={`absolute top-10 -right-1 text-indigo-500 font-bold animate-pig-note ${
+                isHero ? 'text-2xl' : 'text-sm'
+              }`}
               style={{ animationDelay: '0.6s' }}
             >
               ♫
@@ -180,7 +221,7 @@ export function PigCoachMascot({
 
         {/* Thinking Dots */}
         {mood === 'thinking' && (
-          <div className="pointer-events-none absolute -top-1 right-0 flex items-center gap-1 rounded-full bg-violet-100 border border-violet-200 px-2 py-0.5 text-[10px] font-bold text-violet-700 shadow-sm">
+          <div className="pointer-events-none absolute -top-1 right-0 flex items-center gap-1 rounded-full bg-violet-100 border border-violet-200 px-2.5 py-1 text-xs font-bold text-violet-700 shadow-sm">
             <span className="animate-bounce">●</span>
             <span className="animate-bounce" style={{ animationDelay: '0.15s' }}>
               ●
@@ -197,7 +238,11 @@ export function PigCoachMascot({
         >
           <svg
             viewBox="0 0 200 195"
-            className={`w-40 h-40 drop-shadow-md ${bodyAnimClass}`}
+            className={`${
+              isHero
+                ? 'w-64 h-64 sm:w-80 sm:h-80 drop-shadow-xl'
+                : 'w-40 h-40 drop-shadow-md'
+            } ${bodyAnimClass}`}
             role="img"
             aria-label="Pig AI Pronunciation Coach"
           >
@@ -488,6 +533,7 @@ export function PigCoachMascot({
       </button>
 
       {/* Status Badge */}
+      {!hideStatus && (
       <span
         className={`mt-2 inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-[11px] font-bold ${
           mood === 'listening'
@@ -540,6 +586,7 @@ export function PigCoachMascot({
                     ? 'Heo AI Coach · Sẵn sàng'
                     : 'Piggy AI Coach · Ready'}
       </span>
+      )}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Post,
@@ -14,6 +15,7 @@ import {
   GenerateCustomScenarioDto,
   ReflexEvaluateDto,
   RoleplayTurnDto,
+  SaveLiveSessionDto,
   SavePhraseToSrsDto,
 } from './dto/roleplay.dto';
 import {
@@ -88,5 +90,29 @@ export class RoleplayController {
     @Body() dto: CompleteDrillDto,
   ) {
     return this.roleplayService.completeDrill(user.userId, dto);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('live-sessions')
+  listLiveSessions(@CurrentUser() user: { userId: string }) {
+    return this.roleplayService.listLiveSessions(user.userId);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('live-sessions')
+  saveLiveSession(
+    @CurrentUser() user: { userId: string },
+    @Body() dto: SaveLiveSessionDto,
+  ) {
+    return this.roleplayService.saveLiveSession(user.userId, dto);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Delete('live-sessions/:id')
+  deleteLiveSession(
+    @CurrentUser() user: { userId: string },
+    @Param('id') id: string,
+  ) {
+    return this.roleplayService.deleteLiveSession(user.userId, id);
   }
 }

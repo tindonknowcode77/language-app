@@ -1230,9 +1230,6 @@ export function RoleplayStudioView({
   if (!activeScenario) {
     return (
       <div className="space-y-6">
-        {/* Real-Time Gemini Live Voice Call Panel (Hot Voice Switching) */}
-        <LiveVoiceRoleplayPanel locale={locale} />
-
         {/* AI Custom Scenario Generator */}
         <form
           onSubmit={handleGenerateCustomScenario}
@@ -1696,6 +1693,8 @@ export function RoleplayStudioView({
       {studioTab === 'live' && (
         <LiveVoiceRoleplayPanel
           locale={locale}
+          token={token}
+          onXpUpdated={onXpUpdated}
           scenarioTitle={
             locale === 'vi' ? activeScenario.titleVi : activeScenario.titleEn
           }

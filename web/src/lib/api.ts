@@ -23,6 +23,8 @@ import type {
   RoleplayScenario,
   RoleplayScenariosResponse,
   RoleplayTurnResponse,
+  SavedLiveSession,
+  SavedLiveSessionMessage,
   SpeechEvaluation,
   SrsDueCard,
   UserRole,
@@ -689,6 +691,42 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(body),
       },
+      token,
+    );
+  },
+
+  listLiveSessions(token: string): Promise<SavedLiveSession[]> {
+    return request<SavedLiveSession[]>('/roleplay/live-sessions', {}, token);
+  },
+
+  saveLiveSession(
+    token: string,
+    body: {
+      title?: string;
+      personaId?: string;
+      personaName?: string;
+      voiceName?: string;
+      durationSeconds?: number;
+      messages: SavedLiveSessionMessage[];
+    },
+  ): Promise<{ session: SavedLiveSession; xpEarned: number }> {
+    return request<{ session: SavedLiveSession; xpEarned: number }>(
+      '/roleplay/live-sessions',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+      token,
+    );
+  },
+
+  deleteLiveSession(
+    token: string,
+    sessionId: string,
+  ): Promise<{ deleted: boolean; id: string }> {
+    return request<{ deleted: boolean; id: string }>(
+      `/roleplay/live-sessions/${encodeURIComponent(sessionId)}`,
+      { method: 'DELETE' },
       token,
     );
   },

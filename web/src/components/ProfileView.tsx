@@ -54,18 +54,29 @@ export function ProfileView({
   return (
     <div className="max-w-3xl mx-auto space-y-6">
       <div className="rounded-2xl bg-white border border-slate-200 p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-2xl font-bold text-slate-900">
-              {user.displayName}
-            </h2>
-            {user.level && (
-              <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-bold text-blue-700">
-                {user.level}
-              </span>
-            )}
+        <div className="flex items-center gap-4">
+          <div className="h-14 w-14 shrink-0 rounded-full overflow-hidden ring-2 ring-pink-200 shadow-sm bg-white">
+            <img
+              src={user.avatarUrl || '/hungeo-logo.webp'}
+              alt={user.displayName}
+              className={`h-full w-full object-cover ${
+                user.avatarUrl ? '' : 'scale-[1.52]'
+              }`}
+            />
           </div>
-          <p className="text-sm text-slate-500">{user.email}</p>
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-2xl font-bold text-slate-900">
+                {user.displayName}
+              </h2>
+              {user.level && (
+                <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-bold text-blue-700">
+                  {user.level}
+                </span>
+              )}
+            </div>
+            <p className="text-sm text-slate-500">{user.email}</p>
+          </div>
         </div>
 
         <div className="flex flex-wrap gap-2">

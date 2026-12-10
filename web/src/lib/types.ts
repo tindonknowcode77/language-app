@@ -349,3 +349,22 @@ export interface CompleteDrillResponse {
   totalXp: number;
   streakCount: number;
 }
+
+export interface SavedLiveSessionMessage {
+  role: 'user' | 'ai' | 'system';
+  text: string;
+  personaName?: string;
+  voiceName?: string;
+}
+
+export interface SavedLiveSession {
+  _id: string;
+  title: string;
+  personaId: string;
+  personaName: string;
+  voiceName: string;
+  durationSeconds: number;
+  messages: SavedLiveSessionMessage[];
+  fixes: string[];
+  createdAt: string;
+}

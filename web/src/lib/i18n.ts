@@ -2,11 +2,12 @@ import type { Locale } from './types';
 
 const dict = {
   vi: {
-    brand: 'Language App',
+    brand: 'Hungeo',
     navCurriculum: 'Lộ trình học',
     navLesson: 'Bài học',
     navSrs: 'Ôn tập SRS',
     navDictionary: 'Từ điển',
+    navPorky: 'Gọi Heo Live',
     navRoleplay: 'Hội thoại AI',
     navSpeech: 'Luyện nói AI',
     navProfile: 'Tiến độ & Hồ sơ',
@@ -59,11 +60,12 @@ const dict = {
     retry: 'Thử lại',
   },
   en: {
-    brand: 'Language App',
+    brand: 'Hungeo',
     navCurriculum: 'Curriculum',
     navLesson: 'Lesson',
     navSrs: 'SRS Review',
     navDictionary: 'Dictionary',
+    navPorky: 'Heo Live',
     navRoleplay: 'AI Roleplay',
     navSpeech: 'AI Speech',
     navProfile: 'Progress & Profile',

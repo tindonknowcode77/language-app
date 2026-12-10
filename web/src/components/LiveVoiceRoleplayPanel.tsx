@@ -2,18 +2,29 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Copy,
+  Download,
+  History,
   Loader2,
+  MessageCircle,
   Mic,
   MicOff,
   PhoneCall,
   PhoneOff,
   Radio,
+  Save,
   Send,
   Sparkles,
+  Trash2,
   Volume2,
 } from 'lucide-react';
 import { PigCoachMascot, type PigMood } from '@/components/PigCoachMascot';
-import type { Locale } from '@/lib/types';
+import { api } from '@/lib/api';
+import type { Locale, SavedLiveSession } from '@/lib/types';
 
 export type LivePersonaId = 'chill' | 'teasing' | 'excited' | 'strict' | 'roleplay';
 
@@ -29,7 +40,7 @@ interface LivePersonaMeta {
 const LIVE_PERSONAS: LivePersonaMeta[] = [
   {
     id: 'chill',
-    name: 'Porky Vui Tính',
+    name: 'Heo Vui Tính',
     emoji: '🐷',
     tagline: 'Hài hước, đùa vui thân thiện',
     voiceName: 'Puck',
@@ -37,7 +48,7 @@ const LIVE_PERSONAS: LivePersonaMeta[] = [
   },
   {
     id: 'teasing',
-    name: 'Porky Cợt Nhả',
+    name: 'Heo Cợt Nhả',
     emoji: '😏',
     tagline: 'Lầy lội, trêu nhẹ kiểu bạn thân',
     voiceName: 'Charon',
@@ -79,8 +90,30 @@ interface LiveTranscriptItem {
 
 interface LiveVoiceRoleplayPanelProps {
   locale: Locale;
+  token?: string;
+  onXpUpdated?: () => Promise<void> | void;
   scenarioContext?: string;
   scenarioTitle?: string;
+}
+
+function formatDuration(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function formatDateTime(iso: string): string {
+  try {
+    return new Date(iso).toLocaleString('vi-VN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+    });
+  } catch {
+    return iso;
+  }
 }
 
 function getWsProxyUrl(): string {
@@ -147,6 +180,7 @@ function base64Pcm24kToFloat32(base64: string): Float32Array {
 function extractFixTags(text: string): { cleanText: string; fixes: string[] } {
   const fixes: string[] = [];
   const cleanText = text
+    .replace(/<noise>/gi, '')
     .replace(/\[FIX:\s*([^\]]+)\]/gi, (_, match: string) => {
       const trimmed = match.trim();
       if (trimmed) fixes.push(trimmed);
@@ -159,6 +193,8 @@ function extractFixTags(text: string): { cleanText: string; fixes: string[] } {
 
 export function LiveVoiceRoleplayPanel({
   locale,
+  token,
+  onXpUpdated,
   scenarioContext,
   scenarioTitle,
 }: LiveVoiceRoleplayPanelProps) {
@@ -178,6 +214,16 @@ export function LiveVoiceRoleplayPanel({
   const [liveAiDraft, setLiveAiDraft] = useState('');
   const [textInput, setTextInput] = useState('');
 
+  // Saved conversation history state
+  const [savedSessions, setSavedSessions] = useState<SavedLiveSession[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const [savingSession, setSavingSession] = useState(false);
+  const [saveToast, setSaveToast] = useState<string | null>(null);
+  const [expandedSessionId, setExpandedSessionId] = useState<string | null>(null);
+  const [copiedSessionId, setCopiedSessionId] = useState<string | null>(null);
+  const [showHistoryDrawer, setShowHistoryDrawer] = useState(false);
+  const [showTextBar, setShowTextBar] = useState(false);
+
   const wsRef = useRef<WebSocket | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
   const micCtxRef = useRef<AudioContext | null>(null);
@@ -188,6 +234,12 @@ export function LiveVoiceRoleplayPanel({
   const nextPlayTimeRef = useRef<number>(0);
   const activeSourcesRef = useRef<AudioBufferSourceNode[]>([]);
   const aiSpeakingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const callStartedAtRef = useRef<number | null>(null);
+  const lastSavedCountRef = useRef<number>(0);
+  const subtitleTickerRef = useRef<HTMLDivElement | null>(null);
+  const silentFramesRef = useRef<number>(0);
+  const isAiSpeakingRef = useRef<boolean>(false);
 
   const liveUserDraftRef = useRef('');
   const liveAiDraftRef = useRef('');
@@ -203,8 +255,198 @@ export function LiveVoiceRoleplayPanel({
   }, [activePersona]);
 
   useEffect(() => {
+    isAiSpeakingRef.current = isAiSpeaking;
+  }, [isAiSpeaking]);
+
+  const showSaveToast = useCallback((msg: string) => {
+    setSaveToast(msg);
+    setTimeout(() => {
+      setSaveToast((curr) => (curr === msg ? null : curr));
+    }, 3500);
+  }, []);
+
+  // Load saved conversations from backend MongoDB
+  const loadSavedSessions = useCallback(async () => {
+    if (!token) return;
+    setLoadingHistory(true);
+    try {
+      const list = await api.listLiveSessions(token);
+      setSavedSessions(list);
+    } catch {
+      // Ignore transient load error
+    } finally {
+      setLoadingHistory(false);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    void loadSavedSessions();
+  }, [loadSavedSessions]);
+
+  const handleSaveCurrentConversation = useCallback(
+    async (silentIfEmpty = false) => {
+      if (!token || savingSession) return;
+      const realMessages = transcripts
+        .filter((t) => t.role !== 'system' && t.text.trim().length > 0)
+        .map((t) => ({
+          role: t.role,
+          text: t.text,
+          personaName: t.personaName,
+          voiceName: t.voiceName,
+        }));
+
+      if (liveUserDraftRef.current.trim()) {
+        realMessages.push({
+          role: 'user',
+          text: liveUserDraftRef.current.trim(),
+          personaName: undefined,
+          voiceName: undefined,
+        });
+      }
+      if (liveAiDraftRef.current.trim()) {
+        const meta = LIVE_PERSONAS.find((p) => p.id === activePersonaRef.current);
+        realMessages.push({
+          role: 'ai',
+          text: liveAiDraftRef.current.trim(),
+          personaName: meta?.name,
+          voiceName: meta?.voiceName,
+        });
+      }
+
+      if (realMessages.length === 0) {
+        if (!silentIfEmpty) {
+          showSaveToast(
+            locale === 'vi'
+              ? 'Chưa có câu hội thoại nào để lưu.'
+              : 'No conversation messages to save yet.',
+          );
+        }
+        return;
+      }
+
+      if (silentIfEmpty && realMessages.length <= lastSavedCountRef.current) {
+        return;
+      }
+
+      setSavingSession(true);
+      try {
+        const meta =
+          LIVE_PERSONAS.find((p) => p.id === activePersonaRef.current) ??
+          LIVE_PERSONAS[0];
+        const durationSeconds = callStartedAtRef.current
+          ? Math.max(
+              1,
+              Math.round((Date.now() - callStartedAtRef.current) / 1000),
+            )
+          : 0;
+
+        const res = await api.saveLiveSession(token, {
+          title: scenarioTitle || undefined,
+          personaId: meta.id,
+          personaName: meta.name,
+          voiceName: meta.voiceName,
+          durationSeconds,
+          messages: realMessages,
+        });
+
+        lastSavedCountRef.current = realMessages.length;
+        setSavedSessions((prev) => [res.session, ...prev]);
+        setExpandedSessionId(res.session._id);
+        showSaveToast(
+          locale === 'vi'
+            ? `💾 Đã lưu đoạn hội thoại với ${meta.name}${res.xpEarned > 0 ? ` (+${res.xpEarned} XP)` : ''}!`
+            : `💾 Conversation saved${res.xpEarned > 0 ? ` (+${res.xpEarned} XP)` : ''}!`,
+        );
+        if (res.xpEarned > 0 && onXpUpdated) {
+          void onXpUpdated();
+        }
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : locale === 'vi'
+              ? 'Không lưu được đoạn hội thoại.'
+              : 'Failed to save conversation.',
+        );
+      } finally {
+        setSavingSession(false);
+      }
+    },
+    [
+      locale,
+      onXpUpdated,
+      savingSession,
+      scenarioTitle,
+      showSaveToast,
+      token,
+      transcripts,
+    ],
+  );
+
+  const handleDeleteSavedSession = async (sessionId: string) => {
+    if (!token) return;
+    try {
+      await api.deleteLiveSession(token, sessionId);
+      setSavedSessions((prev) => prev.filter((s) => s._id !== sessionId));
+      if (expandedSessionId === sessionId) {
+        setExpandedSessionId(null);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const formatSessionPlainText = (s: SavedLiveSession): string => {
+    const header = `${s.title} (${s.personaName} - ${s.voiceName}) | ${formatDateTime(s.createdAt)}\n${'='.repeat(50)}\n`;
+    const body = s.messages
+      .map(
+        (m) =>
+          `${m.role === 'user' ? 'Bạn' : m.personaName || s.personaName}: ${m.text}`,
+      )
+      .join('\n');
+    const fixSection =
+      s.fixes && s.fixes.length > 0
+        ? `\n\n--- CÁC CÂU SỬA CHUẨN [FIX] ---\n${s.fixes.map((f, i) => `${i + 1}. ${f}`).join('\n')}`
+        : '';
+    return `${header}${body}${fixSection}\n`;
+  };
+
+  const handleCopySession = async (s: SavedLiveSession) => {
+    try {
+      await navigator.clipboard.writeText(formatSessionPlainText(s));
+      setCopiedSessionId(s._id);
+      setTimeout(() => {
+        setCopiedSessionId((curr) => (curr === s._id ? null : curr));
+      }, 2000);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleDownloadSession = (s: SavedLiveSession) => {
+    const content = formatSessionPlainText(s);
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `heo-conversation-${s._id.slice(-6)}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [transcripts.length, liveUserDraft, liveAiDraft]);
+
+  // Smooth horizontal auto-scroll for the live subtitle ticker right below Porky
+  useEffect(() => {
+    const el = subtitleTickerRef.current;
+    if (!el) return;
+    el.scrollTo({
+      left: el.scrollWidth,
+      behavior: 'smooth',
+    });
+  }, [liveAiDraft, liveUserDraft, transcripts.length]);
 
   const stopAllPlayback = useCallback(() => {
     for (const src of activeSourcesRef.current) {
@@ -251,7 +493,7 @@ export function LiveVoiceRoleplayPanel({
       source.connect(ctx.destination);
 
       const now = ctx.currentTime;
-      const startAt = Math.max(now + 0.02, nextPlayTimeRef.current);
+      const startAt = Math.max(now + 0.005, nextPlayTimeRef.current);
       source.start(startAt);
       nextPlayTimeRef.current = startAt + buffer.duration;
 
@@ -313,6 +555,11 @@ export function LiveVoiceRoleplayPanel({
     setStatus('disconnected');
   }, [stopAllPlayback, stopMicHardware]);
 
+  const handleHangUpAndSave = useCallback(() => {
+    disconnectCall();
+    void handleSaveCurrentConversation(true);
+  }, [disconnectCall, handleSaveCurrentConversation]);
+
   useEffect(() => {
     return () => {
       disconnectCall();
@@ -337,8 +584,8 @@ export function LiveVoiceRoleplayPanel({
     micCtxRef.current = ctx;
 
     const source = ctx.createMediaStreamSource(stream);
-    // 4096 samples ~85ms at 48kHz — low latency & smooth streaming
-    const processor = ctx.createScriptProcessor(4096, 1, 1);
+    // 2048 samples (~42ms at 48kHz) — twice as fast chunk latency
+    const processor = ctx.createScriptProcessor(2048, 1, 1);
     micProcessorRef.current = processor;
 
     processor.onaudioprocess = (event) => {
@@ -357,7 +604,18 @@ export function LiveVoiceRoleplayPanel({
       const rms = Math.sqrt(sumSq / input.length);
       setAudioLevel(Math.min(1, rms * 6));
 
-      const pcm16 = downsampleToInt16(input, ctx.sampleRate, 16000);
+      // Smart noise gate: prevent ambient fan/room <noise> from keeping Gemini VAD open after you stop talking
+      const gateThreshold = isAiSpeakingRef.current ? 0.022 : 0.011;
+      if (rms < gateThreshold) {
+        silentFramesRef.current += 1;
+      } else {
+        silentFramesRef.current = 0;
+      }
+
+      const pcm16 =
+        silentFramesRef.current > 4
+          ? new Int16Array(Math.floor(input.length / (ctx.sampleRate / 16000)))
+          : downsampleToInt16(input, ctx.sampleRate, 16000);
       const b64 = int16ToBase64(pcm16);
 
       ws.send(
@@ -382,6 +640,8 @@ export function LiveVoiceRoleplayPanel({
     if (status !== 'disconnected') return;
     setError(null);
     setStatus('connecting');
+    callStartedAtRef.current = Date.now();
+    lastSavedCountRef.current = 0;
 
     try {
       // Prime AudioContext on user gesture so autoplay works reliably
@@ -643,332 +903,590 @@ export function LiveVoiceRoleplayPanel({
                 ? 'Đang nghe trực tiếp! Cứ nói tự nhiên như gọi điện thoại ngoài đời 🎙️'
                 : 'Live! Speak naturally just like a real phone call 🎙️';
 
-  return (
-    <div className="rounded-3xl bg-white border border-indigo-200/90 shadow-sm overflow-hidden">
-      {/* Header */}
-      <div className="bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 p-4 sm:p-5 text-white flex flex-wrap items-center justify-between gap-3">
-        <div className="space-y-1">
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold">
-            <Radio
-              className={`h-3.5 w-3.5 ${
-                status === 'live' ? 'text-emerald-300 animate-pulse' : 'text-amber-200'
-              }`}
-            />
-            Gemini Live Native Audio · Đổi giọng nóng (Hot Switch)
-          </div>
-          <h3 className="text-lg font-extrabold">
-            {scenarioTitle
-              ? `📞 Gọi thoại Live: ${scenarioTitle}`
-              : locale === 'vi'
-                ? '📞 Gọi thoại trực tiếp 2 chiều với AI (Giọng thật cảm xúc)'
-                : '📞 Real-Time 2-Way Live Voice Call'}
-          </h3>
-          <p className="text-xs text-indigo-100">
-            {locale === 'vi'
-              ? 'Nói tự do không cần bấm dừng — đổi giọng ngay giữa cuộc gọi mà AI vẫn nhớ mạch hội thoại, phát âm sai sẽ phản hồi trực tiếp bằng tiếng Việt!'
-              : 'Hands-free streaming voice — hot-switch AI personas mid-call with memory preserved!'}
-          </p>
-        </div>
+  const realMessageCount = transcripts.filter((t) => t.role !== 'system').length;
 
-        {/* Call Start / End Controls */}
-        <div className="flex items-center gap-2">
-          {status === 'disconnected' ? (
-            <button
-              type="button"
-              onClick={() => void startLiveCall()}
-              className="inline-flex items-center gap-2 rounded-2xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 px-5 py-3 text-sm font-extrabold shadow-lg transition"
-            >
-              <PhoneCall className="h-4 w-4" />
-              {locale === 'vi' ? 'Bắt đầu gọi thoại AI' : 'Start Live Call'}
-            </button>
-          ) : (
-            <>
-              <button
-                type="button"
-                onClick={() => setIsMicMuted((m) => !m)}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-bold transition ${
-                  isMicMuted
-                    ? 'bg-amber-400 text-slate-950'
-                    : 'bg-white/20 text-white hover:bg-white/30'
-                }`}
-              >
-                {isMicMuted ? (
-                  <>
-                    <MicOff className="h-4 w-4" />
-                    {locale === 'vi' ? 'Đã tắt mic' : 'Muted'}
-                  </>
-                ) : (
-                  <>
-                    <Mic className="h-4 w-4" />
-                    {locale === 'vi' ? 'Mic đang bật' : 'Mic Live'}
-                  </>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={disconnectCall}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white px-4 py-2.5 text-xs font-extrabold shadow transition"
-              >
-                <PhoneOff className="h-4 w-4" />
-                {locale === 'vi' ? 'Kết thúc' : 'Hang Up'}
-              </button>
-            </>
-          )}
+  // Compute active horizontal subtitle right underneath Porky
+  const horizontalSub = (() => {
+    if (liveAiDraft.trim()) {
+      return {
+        speaker: 'ai' as const,
+        label: `${currentPersonaMeta.emoji} ${currentPersonaMeta.name}`,
+        text: liveAiDraft.trim(),
+        streaming: true,
+      };
+    }
+    if (liveUserDraft.trim()) {
+      return {
+        speaker: 'user' as const,
+        label: locale === 'vi' ? '🎙️ Bạn' : '🎙️ You',
+        text: liveUserDraft.trim(),
+        streaming: true,
+      };
+    }
+    const lastSpoken = [...transcripts]
+      .reverse()
+      .find((t) => t.role === 'ai' || t.role === 'user');
+    if (lastSpoken) {
+      return {
+        speaker: lastSpoken.role === 'user' ? ('user' as const) : ('ai' as const),
+        label:
+          lastSpoken.role === 'user'
+            ? locale === 'vi'
+              ? '🎙️ Bạn'
+              : '🎙️ You'
+            : `${currentPersonaMeta.emoji} ${lastSpoken.personaName || currentPersonaMeta.name}`,
+        text: lastSpoken.text,
+        streaming: false,
+      };
+    }
+    return null;
+  })();
+
+  const personaTheme = (() => {
+    switch (activePersona) {
+      case 'teasing':
+        return {
+          orbA: 'bg-fuchsia-300/45',
+          orbB: 'bg-violet-300/40',
+          ring: 'border-fuchsia-300/60',
+          glow: 'from-fuchsia-400/30 via-purple-400/20 to-pink-300/25',
+          subBorder: 'border-fuchsia-200/80',
+          barColor: 'bg-fuchsia-400',
+        };
+      case 'excited':
+        return {
+          orbA: 'bg-amber-300/45',
+          orbB: 'bg-rose-300/35',
+          ring: 'border-amber-300/60',
+          glow: 'from-amber-400/30 via-orange-300/20 to-pink-300/25',
+          subBorder: 'border-amber-200/80',
+          barColor: 'bg-amber-400',
+        };
+      case 'strict':
+        return {
+          orbA: 'bg-indigo-300/45',
+          orbB: 'bg-cyan-300/35',
+          ring: 'border-indigo-300/60',
+          glow: 'from-indigo-400/30 via-blue-400/20 to-cyan-300/25',
+          subBorder: 'border-indigo-200/80',
+          barColor: 'bg-cyan-400',
+        };
+      case 'roleplay':
+        return {
+          orbA: 'bg-emerald-300/40',
+          orbB: 'bg-teal-300/35',
+          ring: 'border-emerald-300/60',
+          glow: 'from-emerald-400/30 via-teal-300/20 to-sky-300/25',
+          subBorder: 'border-emerald-200/80',
+          barColor: 'bg-emerald-400',
+        };
+      default:
+        return {
+          orbA: 'bg-pink-300/45',
+          orbB: 'bg-indigo-300/35',
+          ring: 'border-pink-300/60',
+          glow: 'from-pink-400/30 via-rose-300/20 to-indigo-300/25',
+          subBorder: 'border-pink-200/80',
+          barColor: 'bg-pink-400',
+        };
+    }
+  })();
+
+  const voicePulseScale =
+    status === 'live'
+      ? 1 + (isAiSpeaking ? 0.14 : Math.min(0.18, audioLevel * 0.28))
+      : 1;
+
+  return (
+    <div className="relative flex flex-col items-center justify-between min-h-[calc(100vh-120px)] py-4 sm:py-6 overflow-x-clip">
+      {saveToast && (
+        <div className="fixed bottom-6 right-6 z-50 rounded-full bg-slate-900/90 backdrop-blur-md px-4 py-2.5 text-xs font-bold text-white shadow-2xl flex items-center gap-2 border border-white/10">
+          <Check className="h-4 w-4 text-emerald-400" />
+          {saveToast}
         </div>
+      )}
+
+      {/* Full-Canvas Persona-Reactive Ambient Aurora (No boxy card!) */}
+      <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
+        <div
+          className={`absolute top-[38%] left-[50%] h-[520px] w-[520px] rounded-full blur-[110px] transition-colors duration-700 animate-porky-aurora ${personaTheme.orbA}`}
+        />
+        <div
+          className={`absolute top-[58%] left-[28%] h-[380px] w-[380px] rounded-full blur-[110px] transition-colors duration-700 opacity-60 ${personaTheme.orbB}`}
+        />
+        <div
+          className={`absolute top-[25%] right-[12%] h-[340px] w-[340px] rounded-full blur-[110px] transition-colors duration-700 opacity-50 ${personaTheme.orbB}`}
+        />
       </div>
 
-      {/* Hot-Switch Persona Bar (5 Real Gemini Live Voices) */}
-      <div className="p-4 bg-slate-50 border-b border-slate-200 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="font-extrabold text-slate-700 flex items-center gap-1.5">
-            <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
-            {locale === 'vi'
-              ? 'Chọn hoặc đổi giọng nóng ngay khi đang gọi:'
-              : 'Pick or hot-switch AI voice mid-call:'}
-          </span>
-          {activeModel && status === 'live' && (
-            <span className="rounded-full bg-emerald-100 text-emerald-800 px-2.5 py-0.5 text-[11px] font-bold">
-              ● Live · {activeVoiceName}
-            </span>
-          )}
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+      {/* Top Floating Frosted-Glass Persona Dock */}
+      <div className="relative z-10 max-w-full px-2">
+        <div className="inline-flex flex-wrap items-center justify-center gap-1.5 rounded-full bg-white/65 backdrop-blur-xl border border-white/90 shadow-lg shadow-slate-900/5 p-1.5">
           {LIVE_PERSONAS.map((p) => {
             const active = activePersona === p.id;
             return (
               <button
                 key={p.id}
                 type="button"
+                title={`${p.name} (${p.voiceName}) — ${p.tagline}`}
                 disabled={status === 'connecting' || status === 'switching'}
                 onClick={() => handleSelectPersona(p.id)}
-                className={`rounded-2xl border p-2.5 text-left transition ${
+                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold transition-all duration-200 ${
                   active
-                    ? `${p.activeClass} shadow-md`
-                    : 'bg-white border-slate-200 text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/40'
+                    ? `${p.activeClass} shadow-md scale-[1.03]`
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
                 }`}
               >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-lg">{p.emoji}</span>
-                  <span
-                    className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
-                      active
-                        ? 'bg-white/20 text-white'
-                        : 'bg-slate-100 text-slate-500'
-                    }`}
-                  >
-                    {p.voiceName}
-                  </span>
-                </div>
-                <p className="text-xs font-extrabold mt-1 leading-tight">
-                  {p.name}
-                </p>
-                <p
-                  className={`text-[10px] mt-0.5 leading-snug ${
-                    active ? 'text-white/85' : 'text-slate-500'
-                  }`}
-                >
-                  {p.tagline}
-                </p>
+                <span className="text-sm leading-none">{p.emoji}</span>
+                <span>{p.name}</span>
               </button>
             );
           })}
-        </div>
-      </div>
-
-      {/* Mascot + Live Audio Status */}
-      <div className="p-4 bg-gradient-to-r from-pink-50/70 via-white to-indigo-50/70 border-b border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-4">
-        <PigCoachMascot
-          mood={pigMood}
-          locale={locale}
-          audioLevel={isAiSpeaking ? 0.65 : audioLevel}
-          message={pigMessage}
-        />
-
-        {status === 'live' && (
-          <div className="flex flex-col items-center gap-2 shrink-0">
-            <div className="flex items-end gap-1 h-10 px-4 py-2 rounded-2xl bg-slate-900/90">
-              {Array.from({ length: 12 }).map((_, i) => {
-                const level = isAiSpeaking ? 0.7 : isMicMuted ? 0.08 : audioLevel;
-                const factor = 0.35 + ((i * 7) % 10) / 14;
-                const h = Math.max(15, Math.min(100, Math.round(level * factor * 110)));
-                return (
-                  <span
-                    key={i}
-                    className={`w-1.5 rounded-full transition-all duration-75 ${
-                      isAiSpeaking
-                        ? 'bg-pink-400'
-                        : isMicMuted
-                          ? 'bg-slate-600'
-                          : 'bg-emerald-400'
-                    }`}
-                    style={{ height: `${h}%` }}
-                  />
-                );
-              })}
-            </div>
-            <span className="text-[11px] font-bold text-slate-500 flex items-center gap-1">
-              {isAiSpeaking ? (
-                <>
-                  <Volume2 className="h-3.5 w-3.5 text-pink-500 animate-pulse" />
-                  {currentPersonaMeta.name} đang trả lời...
-                </>
-              ) : isMicMuted ? (
-                'Micro đang tắt'
-              ) : (
-                'Cứ nói tự nhiên — ngắt lời AI bất cứ lúc nào!'
-              )}
+          {status === 'live' && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 border border-emerald-400/40 px-2.5 py-1 text-[11px] font-extrabold text-emerald-700 ml-1">
+              <span className="h-2 w-2 rounded-full bg-emerald-500 animate-ping" />
+              Live
             </span>
-          </div>
-        )}
-      </div>
-
-      {error && (
-        <div className="px-4 py-2.5 bg-rose-50 border-b border-rose-200 text-xs font-semibold text-rose-700">
-          {error}
+          )}
         </div>
-      )}
-
-      {/* Live Subtitles & [FIX: ...] Cards */}
-      <div className="p-4 max-h-[340px] min-h-[160px] overflow-y-auto space-y-3 bg-slate-50/50">
-        {transcripts.length === 0 && !liveUserDraft && !liveAiDraft && (
-          <div className="text-center py-6 space-y-2">
-            <p className="text-xs font-semibold text-slate-500">
-              {locale === 'vi'
-                ? 'Phụ đề trực tiếp và thẻ sửa lỗi [FIX: ...] sẽ hiện ngay tại đây trong lúc nói chuyện.'
-                : 'Live subtitles and [FIX: ...] correction cards will appear here during your call.'}
-            </p>
-            {status === 'live' && (
-              <div className="flex flex-wrap justify-center gap-1.5 pt-1">
-                {[
-                  'Hello! Let us practice ordering coffee in English.',
-                  'Chào Porky, hôm nay luyện phỏng vấn xin việc tiếng Anh nhé!',
-                  '你好！我想练习中文对话。',
-                  'こんにちは！日本語で会話の練習をしましょう。',
-                ].map((sample) => (
-                  <button
-                    key={sample}
-                    type="button"
-                    onClick={() => handleSendText(sample)}
-                    className="rounded-full bg-white border border-indigo-200 px-3 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-50"
-                  >
-                    💬 {sample}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {transcripts.map((item) => {
-          if (item.role === 'system') {
-            return (
-              <div key={item.id} className="text-center">
-                <span className="inline-block rounded-full bg-indigo-50 border border-indigo-100 px-3 py-1 text-[11px] font-bold text-indigo-700">
-                  {item.text}
-                </span>
-              </div>
-            );
-          }
-
-          if (item.role === 'user') {
-            return (
-              <div key={item.id} className="flex justify-end">
-                <div className="max-w-xl rounded-2xl rounded-tr-sm bg-indigo-600 text-white px-3.5 py-2.5 text-sm font-medium shadow-sm">
-                  {item.text}
-                </div>
-              </div>
-            );
-          }
-
-          const { cleanText, fixes } = extractFixTags(item.text);
-          return (
-            <div key={item.id} className="flex flex-col items-start space-y-1.5">
-              <div className="max-w-2xl rounded-2xl rounded-tl-sm bg-white border border-slate-200 px-3.5 py-2.5 shadow-sm space-y-1.5">
-                {item.personaName && (
-                  <span className="text-[11px] font-extrabold text-indigo-700">
-                    {item.personaName} ({item.voiceName})
-                  </span>
-                )}
-                {cleanText && (
-                  <p className="text-sm text-slate-800 leading-relaxed">
-                    {cleanText}
-                  </p>
-                )}
-                {fixes.length > 0 && (
-                  <div className="space-y-1 pt-1">
-                    {fixes.map((fix, idx) => (
-                      <div
-                        key={idx}
-                        className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-1.5 text-xs font-bold text-emerald-900"
-                      >
-                        ✅ Sửa câu chuẩn: {fix}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          );
-        })}
-
-        {liveUserDraft && (
-          <div className="flex justify-end">
-            <div className="max-w-xl rounded-2xl bg-indigo-500/80 text-white px-3.5 py-2 text-xs italic">
-              🎙️ {liveUserDraft}...
-            </div>
-          </div>
-        )}
-
-        {liveAiDraft && (
-          <div className="flex justify-start">
-            <div className="max-w-2xl rounded-2xl bg-white border border-pink-200 px-3.5 py-2 text-xs text-slate-700 italic">
-              🔊 {liveAiDraft}...
-            </div>
-          </div>
-        )}
-
-        {(status === 'connecting' || status === 'switching') && (
-          <div className="flex items-center justify-center gap-2 text-xs font-bold text-indigo-600 py-2">
-            <Loader2 className="h-4 w-4 animate-spin" />
-            {status === 'connecting'
-              ? 'Đang mở kết nối Gemini Live...'
-              : 'Đang chuyển đổi giọng nói nóng...'}
-          </div>
-        )}
-
-        <div ref={bottomRef} />
       </div>
 
-      {/* Optional text send bar while call is live */}
-      {status === 'live' && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            handleSendText(textInput);
-          }}
-          className="p-3 bg-white border-t border-slate-200 flex items-center gap-2"
-        >
-          <input
-            type="text"
-            value={textInput}
-            onChange={(e) => setTextInput(e.target.value)}
-            placeholder={
-              locale === 'vi'
-                ? 'Nói trực tiếp qua micro, hoặc gõ thêm tin nhắn để AI trả lời bằng giọng thật...'
-                : 'Speak freely via mic, or type a prompt to hear live AI voice...'
-            }
-            className="flex-1 rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-800 focus:border-indigo-500 focus:outline-none"
+      {/* Centerpiece: Giant Borderless Porky + Concentric Living Orbital Halos */}
+      <div className="relative z-10 flex flex-col items-center justify-center gap-6 w-full my-auto py-6">
+        <div className="relative flex items-center justify-center">
+          {/* Outer slow-spinning dashed orbital ring */}
+          <div
+            className={`pointer-events-none absolute h-[320px] w-[320px] sm:h-[380px] sm:w-[380px] rounded-full border border-dashed transition-colors duration-700 animate-porky-orbit ${personaTheme.ring}`}
           />
-          <button
-            type="submit"
-            disabled={!textInput.trim()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-40"
+          {/* Second counter-rotating subtle ring with tiny orbital dots */}
+          <div
+            className={`pointer-events-none absolute h-[270px] w-[270px] sm:h-[325px] sm:w-[325px] rounded-full border transition-colors duration-700 animate-porky-orbit-reverse ${personaTheme.ring} opacity-60`}
           >
-            <Send className="h-3.5 w-3.5" />
-            {locale === 'vi' ? 'Gửi' : 'Send'}
-          </button>
-        </form>
+            <span className="absolute -top-1 left-1/2 h-2.5 w-2.5 -translate-x-1/2 rounded-full bg-pink-400/70 blur-[0.5px]" />
+            <span className="absolute -bottom-1 left-1/2 h-2 w-2 -translate-x-1/2 rounded-full bg-indigo-400/70 blur-[0.5px]" />
+          </div>
+          {/* Voice-reactive soft gradient aura directly behind Porky */}
+          <div
+            className={`pointer-events-none absolute h-[250px] w-[250px] sm:h-[300px] sm:w-[300px] rounded-full bg-gradient-to-tr blur-2xl transition-all duration-150 ${personaTheme.glow}`}
+            style={{ transform: `scale(${voicePulseScale})` }}
+          />
+
+          <div className="relative z-10">
+            <PigCoachMascot
+              mood={pigMood}
+              locale={locale}
+              size="hero"
+              hideBubble
+              hideStatus
+              audioLevel={isAiSpeaking ? 0.65 : audioLevel}
+              message={pigMessage}
+            />
+          </div>
+        </div>
+
+        {/* Luminous Frosted-Glass Horizontal Subtitle Strip */}
+        <div className="w-full max-w-2xl px-2">
+          <div
+            className={`relative rounded-full bg-white/75 backdrop-blur-xl border shadow-xl shadow-slate-900/5 px-4 py-2.5 flex items-center gap-3 overflow-hidden min-h-[48px] transition-colors duration-500 ${personaTheme.subBorder}`}
+          >
+            {horizontalSub && (
+              <span
+                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
+                  horizontalSub.speaker === 'user'
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-pink-100 text-pink-700'
+                }`}
+              >
+                {horizontalSub.label}
+              </span>
+            )}
+
+            <div
+              ref={subtitleTickerRef}
+              className="flex-1 overflow-x-auto whitespace-nowrap [&::-webkit-scrollbar]:hidden scroll-smooth"
+            >
+              {horizontalSub ? (
+                (() => {
+                  const { cleanText, fixes } = extractFixTags(horizontalSub.text);
+                  return (
+                    <div className="inline-flex items-center gap-2.5 pr-6 text-sm sm:text-base font-semibold text-slate-800">
+                      <span>{cleanText || horizontalSub.text}</span>
+                      {fixes.map((f, idx) => (
+                        <span
+                          key={idx}
+                          className="inline-flex items-center gap-1 rounded-full bg-emerald-100 border border-emerald-300 px-2.5 py-0.5 text-xs font-extrabold text-emerald-800"
+                        >
+                          ✅ {f}
+                        </span>
+                      ))}
+                      {horizontalSub.streaming && (
+                        <span className="inline-block h-4 w-0.5 bg-pink-500 animate-pulse" />
+                      )}
+                    </div>
+                  );
+                })()
+              ) : (
+                <span className="block text-center text-xs font-medium text-slate-400">
+                  {status === 'connecting'
+                    ? locale === 'vi'
+                      ? 'Đang kết nối...'
+                      : 'Connecting...'
+                    : status === 'switching'
+                      ? locale === 'vi'
+                        ? 'Đang đổi giọng...'
+                        : 'Switching voice...'
+                      : status === 'live'
+                        ? locale === 'vi'
+                          ? '🎙️ Đang lắng nghe...'
+                          : '🎙️ Listening...'
+                        : '• • •'}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Dynamic-Island Floating Call Control Dock */}
+        <div className="flex flex-col items-center gap-3">
+          {status === 'disconnected' ? (
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => void startLiveCall()}
+                className="group relative inline-flex items-center gap-2.5 rounded-full bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500 hover:from-emerald-600 hover:to-cyan-600 text-white px-8 py-3.5 text-sm font-extrabold shadow-xl shadow-emerald-500/30 transition-all duration-200 hover:scale-105 active:scale-95"
+              >
+                <span className="pointer-events-none absolute -inset-1 rounded-full bg-emerald-400/25 blur-md group-hover:bg-emerald-400/40 transition" />
+                <PhoneCall className="relative h-4 w-4" />
+                <span className="relative">
+                  {locale === 'vi' ? 'Gọi ngay' : 'Call Now'}
+                </span>
+              </button>
+
+              {token && realMessageCount > 0 && (
+                <button
+                  type="button"
+                  disabled={savingSession}
+                  onClick={() => void handleSaveCurrentConversation(false)}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-white/80 backdrop-blur-md border border-slate-200 hover:bg-white text-indigo-700 px-4 py-3 text-xs font-bold shadow-md transition"
+                >
+                  {savingSession ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Save className="h-4 w-4" />
+                  )}
+                  {locale === 'vi' ? 'Lưu' : 'Save'}
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="inline-flex flex-wrap items-center justify-center gap-2 rounded-full bg-slate-900/90 backdrop-blur-xl border border-white/15 px-3 py-2 shadow-2xl">
+              {/* Mini live soundwave inside dock */}
+              <div className="flex items-center gap-0.5 h-7 px-2">
+                {Array.from({ length: 10 }).map((_, i) => {
+                  const level = isAiSpeaking ? 0.72 : isMicMuted ? 0.1 : audioLevel;
+                  const factor = 0.4 + ((i * 7) % 10) / 14;
+                  const h = Math.max(18, Math.min(100, Math.round(level * factor * 115)));
+                  return (
+                    <span
+                      key={i}
+                      className={`w-1 rounded-full transition-all duration-75 ${
+                        isAiSpeaking
+                          ? personaTheme.barColor
+                          : isMicMuted
+                            ? 'bg-slate-600'
+                            : 'bg-emerald-400'
+                      }`}
+                      style={{ height: `${h}%` }}
+                    />
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setIsMicMuted((m) => !m)}
+                title={isMicMuted ? 'Bật mic' : 'Tắt mic'}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold transition ${
+                  isMicMuted
+                    ? 'bg-amber-400 text-slate-950'
+                    : 'bg-white/10 text-white hover:bg-white/20'
+                }`}
+              >
+                {isMicMuted ? (
+                  <MicOff className="h-4 w-4" />
+                ) : (
+                  <Mic className="h-4 w-4 text-emerald-400" />
+                )}
+                <span>{isMicMuted ? 'Bật mic' : 'Mic'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowTextBar((v) => !v)}
+                title={locale === 'vi' ? 'Nhắn chữ' : 'Type message'}
+                className={`inline-flex items-center justify-center rounded-full p-2 text-xs font-bold transition ${
+                  showTextBar
+                    ? 'bg-indigo-500 text-white'
+                    : 'bg-white/10 text-white/80 hover:bg-white/20'
+                }`}
+              >
+                <MessageCircle className="h-4 w-4" />
+              </button>
+
+              {token && realMessageCount > 0 && (
+                <button
+                  type="button"
+                  disabled={savingSession}
+                  onClick={() => void handleSaveCurrentConversation(false)}
+                  title={locale === 'vi' ? 'Lưu hội thoại' : 'Save chat'}
+                  className="inline-flex items-center gap-1 rounded-full bg-indigo-500/80 hover:bg-indigo-500 text-white px-3 py-2 text-xs font-bold transition disabled:opacity-50"
+                >
+                  {savingSession ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Save className="h-3.5 w-3.5" />
+                  )}
+                  <span>{locale === 'vi' ? 'Lưu' : 'Save'}</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handleHangUpAndSave}
+                className="inline-flex items-center gap-1.5 rounded-full bg-rose-500 hover:bg-rose-600 text-white px-4 py-2 text-xs font-extrabold shadow transition"
+              >
+                <PhoneOff className="h-4 w-4" />
+                <span>{locale === 'vi' ? 'Kết thúc' : 'End'}</span>
+              </button>
+            </div>
+          )}
+
+          {/* Optional glass text input (toggled by 💬 icon while live) */}
+          {status === 'live' && showTextBar && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleSendText(textInput);
+              }}
+              className="w-full max-w-md flex items-center gap-2 rounded-full bg-white/80 backdrop-blur-xl border border-white shadow-lg p-1.5 pl-4"
+            >
+              <input
+                type="text"
+                value={textInput}
+                onChange={(e) => setTextInput(e.target.value)}
+                placeholder={locale === 'vi' ? 'Nhắn thêm cho Heo...' : 'Type to Heo...'}
+                className="flex-1 bg-transparent text-sm text-slate-800 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={!textInput.trim()}
+                className="inline-flex items-center justify-center rounded-full bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white p-2 transition"
+              >
+                <Send className="h-3.5 w-3.5" />
+              </button>
+            </form>
+          )}
+
+          {error && (
+            <p className="rounded-full bg-rose-50/90 border border-rose-200 px-4 py-1.5 text-xs font-semibold text-rose-700 shadow-sm">
+              {error}
+            </p>
+          )}
+        </div>
+      </div>
+
+      {/* Collapsible Floating Saved History Drawer (unobtrusive, no heavy box!) */}
+      {token && (
+        <div className="relative z-10 w-full max-w-2xl px-2 pt-2">
+          <div className="flex justify-center">
+            <button
+              type="button"
+              onClick={() => setShowHistoryDrawer((v) => !v)}
+              className="inline-flex items-center gap-2 rounded-full bg-white/65 backdrop-blur-xl border border-white/90 hover:bg-white/90 px-4 py-2 text-xs font-bold text-slate-700 shadow-sm transition"
+            >
+              <History className="h-3.5 w-3.5 text-pink-600" />
+              <span>
+                {locale === 'vi'
+                  ? `Hội thoại đã lưu (${savedSessions.length})`
+                  : `Saved Chats (${savedSessions.length})`}
+              </span>
+              {showHistoryDrawer ? (
+                <ChevronUp className="h-3.5 w-3.5 text-slate-400" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+              )}
+            </button>
+          </div>
+
+          {showHistoryDrawer && (
+            <div className="mt-3 rounded-3xl bg-white/75 backdrop-blur-xl border border-white/90 shadow-xl p-4 space-y-2.5">
+              {loadingHistory ? (
+                <div className="py-4 text-center text-xs text-slate-500 flex items-center justify-center">
+                  <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
+                </div>
+              ) : savedSessions.length === 0 ? (
+                <div className="py-4 text-center text-xs text-slate-400">
+                  {locale === 'vi' ? 'Chưa có hội thoại nào.' : 'No saved chats yet.'}
+                </div>
+              ) : (
+                savedSessions.map((s) => {
+                  const isExpanded = expandedSessionId === s._id;
+                  return (
+                  <div
+                    key={s._id}
+                    className="rounded-2xl border border-slate-200 overflow-hidden transition hover:border-pink-200"
+                  >
+                    <div className="p-3.5 bg-white flex flex-wrap items-center justify-between gap-3">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedSessionId(isExpanded ? null : s._id)
+                        }
+                        className="flex-1 text-left space-y-1 min-w-[200px]"
+                      >
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-sm font-extrabold text-slate-900">
+                            {s.title}
+                          </span>
+                          <span className="rounded-full bg-pink-50 border border-pink-200 px-2 py-0.5 text-[10px] font-bold text-pink-700">
+                            {s.personaName} ({s.voiceName})
+                          </span>
+                          {s.fixes.length > 0 && (
+                            <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                              ✅ {s.fixes.length}{' '}
+                              {locale === 'vi' ? 'câu sửa' : 'fixes'}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="h-3 w-3" />
+                            {formatDateTime(s.createdAt)}
+                          </span>
+                          <span>
+                            💬 {s.messages.length}{' '}
+                            {locale === 'vi' ? 'lượt nói' : 'turns'}
+                          </span>
+                          {s.durationSeconds > 0 && (
+                            <span>⏱️ {formatDuration(s.durationSeconds)}</span>
+                          )}
+                        </div>
+                      </button>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => void handleCopySession(s)}
+                          title={locale === 'vi' ? 'Sao chép' : 'Copy'}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                        >
+                          {copiedSessionId === s._id ? (
+                            <>
+                              <Check className="h-3.5 w-3.5 text-emerald-600" />
+                              {locale === 'vi' ? 'Đã chép' : 'Copied'}
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3.5 w-3.5" />
+                              {locale === 'vi' ? 'Chép' : 'Copy'}
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadSession(s)}
+                          title={locale === 'vi' ? 'Tải file .txt' : 'Download .txt'}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          .txt
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteSavedSession(s._id)}
+                          title={locale === 'vi' ? 'Xóa' : 'Delete'}
+                          className="inline-flex items-center rounded-lg border border-rose-200 p-1.5 text-rose-600 hover:bg-rose-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedSessionId(isExpanded ? null : s._id)
+                          }
+                          className="inline-flex items-center rounded-lg bg-slate-100 p-1.5 text-slate-600 hover:bg-slate-200"
+                        >
+                          {isExpanded ? (
+                            <ChevronUp className="h-4 w-4" />
+                          ) : (
+                            <ChevronDown className="h-4 w-4" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    {isExpanded && (
+                      <div className="p-4 bg-slate-50 border-t border-slate-200 space-y-3">
+                        {s.fixes.length > 0 && (
+                          <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 space-y-1">
+                            <p className="text-[11px] font-extrabold uppercase tracking-wide text-emerald-800">
+                              ✨{' '}
+                              {locale === 'vi'
+                                ? 'Tổng hợp câu sửa chuẩn trong buổi này'
+                                : 'Key Corrections from This Session'}
+                            </p>
+                            {s.fixes.map((fix, idx) => (
+                              <p
+                                key={idx}
+                                className="text-xs font-semibold text-emerald-950"
+                              >
+                                ✅ {fix}
+                              </p>
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                          {s.messages.map((m, idx) => {
+                            if (m.role === 'user') {
+                              return (
+                                <div key={idx} className="flex justify-end">
+                                  <div className="max-w-xl rounded-2xl rounded-tr-sm bg-indigo-600 text-white px-3 py-2 text-xs font-medium">
+                                    {m.text}
+                                  </div>
+                                </div>
+                              );
+                            }
+                            const { cleanText, fixes } = extractFixTags(m.text);
+                            return (
+                              <div key={idx} className="flex justify-start">
+                                <div className="max-w-2xl rounded-2xl rounded-tl-sm bg-white border border-slate-200 px-3 py-2 text-xs text-slate-800 space-y-1">
+                                  <span className="font-extrabold text-pink-700 block">
+                                    {m.personaName || s.personaName}
+                                  </span>
+                                  {cleanText && <p>{cleanText}</p>}
+                                  {fixes.map((fix, fIdx) => (
+                                    <p
+                                      key={fIdx}
+                                      className="rounded-lg bg-emerald-50 border border-emerald-200 px-2 py-1 font-bold text-emerald-900"
+                                    >
+                                      ✅ {fix}
+                                    </p>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

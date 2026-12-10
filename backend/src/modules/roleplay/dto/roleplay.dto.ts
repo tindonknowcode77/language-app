@@ -2,8 +2,10 @@ import {
   IsArray,
   IsBoolean,
   IsIn,
+  IsNumber,
   IsOptional,
   IsString,
+  Min,
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
@@ -146,4 +148,48 @@ export class CompleteDrillDto {
   @IsOptional()
   @IsString()
   scenarioId?: string;
+}
+
+export class LiveSessionMessageDto {
+  @IsIn(['user', 'ai', 'system'])
+  role: 'user' | 'ai' | 'system';
+
+  @IsString()
+  text: string;
+
+  @IsOptional()
+  @IsString()
+  personaName?: string;
+
+  @IsOptional()
+  @IsString()
+  voiceName?: string;
+}
+
+export class SaveLiveSessionDto {
+  @IsOptional()
+  @IsString()
+  title?: string;
+
+  @IsOptional()
+  @IsString()
+  personaId?: string;
+
+  @IsOptional()
+  @IsString()
+  personaName?: string;
+
+  @IsOptional()
+  @IsString()
+  voiceName?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  durationSeconds?: number;
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => LiveSessionMessageDto)
+  messages: LiveSessionMessageDto[];
 }
