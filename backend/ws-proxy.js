@@ -118,8 +118,8 @@ wss.on('connection', (clientWs) => {
               disabled: false,
               startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH',
               endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH',
-              prefixPaddingMs: 50,
-              silenceDurationMs: 250,
+              prefixPaddingMs: 40,
+              silenceDurationMs: 200,
             },
           },
           inputAudioTranscription: {},
@@ -135,6 +135,21 @@ wss.on('connection', (clientWs) => {
 
     ws.on('message', (data) => {
       const textData = Buffer.isBuffer(data) ? data.toString('utf8') : String(data);
+
+      // Fast-path: forward streaming audio/content to client FIRST with zero parsing delay
+      if (isGeminiReady && clientWs.readyState === WebSocket.OPEN && !textData.includes('"setupComplete"')) {
+        clientWs.send(textData);
+      }
+
+      // Only parse JSON when needed (setupComplete or transcription/turnComplete tracking)
+      if (
+        isGeminiReady &&
+        !textData.includes('Transcription') &&
+        !textData.includes('turnComplete')
+      ) {
+        return;
+      }
+
       let parsed;
       try {
         parsed = JSON.parse(textData);
@@ -209,11 +224,6 @@ wss.on('connection', (clientWs) => {
           currentOutputBuffer = '';
         }
       }
-
-      // 3. Chuyển tiếp toàn bộ dữ liệu Audio/Transcription từ Gemini về Client
-      if (clientWs.readyState === WebSocket.OPEN) {
-        clientWs.send(textData);
-      }
     });
 
     ws.on('close', (code, reasonBuf) => {
@@ -266,6 +276,17 @@ wss.on('connection', (clientWs) => {
       const msgString = Buffer.isBuffer(rawData)
         ? rawData.toString('utf8')
         : String(rawData);
+
+      // Fast-path: audio realtimeInput packets bypass JSON.parse completely for 0ms proxy overhead!
+      if (msgString.startsWith('{"realtimeInput"')) {
+        if (isGeminiReady && geminiWs && geminiWs.readyState === WebSocket.OPEN) {
+          geminiWs.send(msgString);
+        } else if (pendingClientMessages.length < 20) {
+          pendingClientMessages.push(msgString);
+        }
+        return;
+      }
+
       const parsed = JSON.parse(msgString);
 
       // 1. Khởi tạo phiên hoặc đổi nhân vật/giọng nói nóng

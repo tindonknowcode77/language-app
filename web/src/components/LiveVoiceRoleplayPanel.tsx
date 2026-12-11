@@ -239,6 +239,9 @@ export function LiveVoiceRoleplayPanel({
   const lastSavedCountRef = useRef<number>(0);
   const subtitleTickerRef = useRef<HTMLDivElement | null>(null);
   const silentFramesRef = useRef<number>(0);
+  const wasSpeakingRef = useRef<boolean>(false);
+  const noiseFloorRef = useRef<number>(0.004);
+  const lastLevelUiUpdateRef = useRef<number>(0);
   const isAiSpeakingRef = useRef<boolean>(false);
 
   const liveUserDraftRef = useRef('');
@@ -584,13 +587,16 @@ export function LiveVoiceRoleplayPanel({
     micCtxRef.current = ctx;
 
     const source = ctx.createMediaStreamSource(stream);
-    // 2048 samples (~42ms at 48kHz) — twice as fast chunk latency
+    // 2048 samples (~42ms at 48kHz) — snappy streaming without CPU thrashing
     const processor = ctx.createScriptProcessor(2048, 1, 1);
     micProcessorRef.current = processor;
 
     processor.onaudioprocess = (event) => {
       if (micMutedRef.current) {
-        setAudioLevel(0);
+        if (Date.now() - lastLevelUiUpdateRef.current > 150) {
+          lastLevelUiUpdateRef.current = Date.now();
+          setAudioLevel(0);
+        }
         return;
       }
       const ws = wsRef.current;
@@ -602,14 +608,40 @@ export function LiveVoiceRoleplayPanel({
         sumSq += input[i] * input[i];
       }
       const rms = Math.sqrt(sumSq / input.length);
-      setAudioLevel(Math.min(1, rms * 6));
 
-      // Smart noise gate: prevent ambient fan/room <noise> from keeping Gemini VAD open after you stop talking
-      const gateThreshold = isAiSpeakingRef.current ? 0.022 : 0.011;
-      if (rms < gateThreshold) {
-        silentFramesRef.current += 1;
-      } else {
+      // Throttle React audioLevel re-renders to ~8fps (120ms) so main thread & WebSocket stay instant!
+      const nowMs = Date.now();
+      if (nowMs - lastLevelUiUpdateRef.current > 120) {
+        lastLevelUiUpdateRef.current = nowMs;
+        setAudioLevel(Math.min(1, rms * 6));
+      }
+
+      // Adaptive room noise floor: never clip soft speaking voices, cleanly detect end-of-speech
+      if (!wasSpeakingRef.current && rms < 0.02) {
+        noiseFloorRef.current = noiseFloorRef.current * 0.94 + rms * 0.06;
+      }
+      const speechThreshold = Math.max(
+        isAiSpeakingRef.current ? 0.018 : 0.006,
+        noiseFloorRef.current * 2.1,
+      );
+
+      if (rms >= speechThreshold) {
+        wasSpeakingRef.current = true;
         silentFramesRef.current = 0;
+      } else {
+        silentFramesRef.current += 1;
+      }
+
+      // Once user stops talking for ~280ms (7 frames), send audioStreamEnd to trigger instant AI reply!
+      if (wasSpeakingRef.current && silentFramesRef.current === 7) {
+        wasSpeakingRef.current = false;
+        ws.send(JSON.stringify({ realtimeInput: { audioStreamEnd: true } }));
+        return;
+      }
+
+      // Don't flood WebSocket with useless zero frames during long silence (> 10 frames quiet)
+      if (!wasSpeakingRef.current && silentFramesRef.current > 10) {
+        return;
       }
 
       const pcm16 =
@@ -618,15 +650,14 @@ export function LiveVoiceRoleplayPanel({
           : downsampleToInt16(input, ctx.sampleRate, 16000);
       const b64 = int16ToBase64(pcm16);
 
+      // Official v1beta low-latency realtimeInput.audio packet
       ws.send(
         JSON.stringify({
           realtimeInput: {
-            mediaChunks: [
-              {
-                mimeType: 'audio/pcm;rate=16000',
-                data: b64,
-              },
-            ],
+            audio: {
+              mimeType: 'audio/pcm;rate=16000',
+              data: b64,
+            },
           },
         }),
       );

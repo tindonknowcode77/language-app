@@ -280,3 +280,51 @@ body {
 .animate-porky-aurora {
   animation: porky-aurora 7s ease-in-out infinite;
 }
+
+@keyframes heo-arm-wave {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(-16deg);
+  }
+  50% {
+    transform: rotate(6deg);
+  }
+  75% {
+    transform: rotate(-12deg);
+  }
+}
+
+@keyframes heo-bell-swing {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(10deg);
+  }
+  75% {
+    transform: rotate(-10deg);
+  }
+}
+
+@keyframes heo-breath {
+  0%, 100% {
+    transform: scale(1, 1);
+  }
+  50% {
+    transform: scale(1.022, 0.985);
+  }
+}
+
+.animate-heo-wave {
+  animation: heo-arm-wave 0.9s ease-in-out infinite;
+}
+
+.animate-heo-bell {
+  animation: heo-bell-swing 2.2s ease-in-out infinite;
+}
+
+.animate-heo-breath {
+  animation: heo-breath 3.2s ease-in-out infinite;
+}
