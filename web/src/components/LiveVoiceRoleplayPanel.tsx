@@ -1050,40 +1050,8 @@ export function LiveVoiceRoleplayPanel({
         />
       </div>
 
-      {/* Top Floating Frosted-Glass Persona Dock */}
-      <div className="relative z-10 max-w-full px-2">
-        <div className="inline-flex flex-wrap items-center justify-center gap-1.5 rounded-full bg-white/65 backdrop-blur-xl border border-white/90 shadow-lg shadow-slate-900/5 p-1.5">
-          {LIVE_PERSONAS.map((p) => {
-            const active = activePersona === p.id;
-            return (
-              <button
-                key={p.id}
-                type="button"
-                title={`${p.name} (${p.voiceName}) — ${p.tagline}`}
-                disabled={status === 'connecting' || status === 'switching'}
-                onClick={() => handleSelectPersona(p.id)}
-                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold transition-all duration-200 ${
-                  active
-                    ? `${p.activeClass} shadow-md scale-[1.03]`
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
-                }`}
-              >
-                <span className="text-sm leading-none">{p.emoji}</span>
-                <span>{p.name}</span>
-              </button>
-            );
-          })}
-          {status === 'live' && (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 border border-emerald-400/40 px-2.5 py-1 text-[11px] font-extrabold text-emerald-700 ml-1">
-              <span className="h-2 w-2 rounded-full bg-emerald-500 animate-ping" />
-              Live
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* Centerpiece: Giant Borderless Porky + Concentric Living Orbital Halos */}
-      <div className="relative z-10 flex flex-col items-center justify-center gap-6 w-full my-auto py-6">
+      {/* Centerpiece: Giant Borderless Heo + Concentric Living Orbital Halos */}
+      <div className="relative z-10 flex flex-col items-center justify-center gap-6 w-full my-auto py-4">
         <div className="relative flex items-center justify-center">
           {/* Outer slow-spinning dashed orbital ring */}
           <div
@@ -1323,6 +1291,38 @@ export function LiveVoiceRoleplayPanel({
               {error}
             </p>
           )}
+        </div>
+
+        {/* Floating Frosted-Glass Persona Dock (below Call Button) */}
+        <div className="max-w-full px-2 pt-1">
+          <div className="inline-flex flex-wrap items-center justify-center gap-1.5 rounded-full bg-white/65 backdrop-blur-xl border border-white/90 shadow-lg shadow-slate-900/5 p-1.5">
+            {LIVE_PERSONAS.map((p) => {
+              const active = activePersona === p.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  title={`${p.name} (${p.voiceName}) — ${p.tagline}`}
+                  disabled={status === 'connecting' || status === 'switching'}
+                  onClick={() => handleSelectPersona(p.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold transition-all duration-200 ${
+                    active
+                      ? `${p.activeClass} shadow-md scale-[1.03]`
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
+                  }`}
+                >
+                  <span className="text-sm leading-none">{p.emoji}</span>
+                  <span>{p.name}</span>
+                </button>
+              );
+            })}
+            {status === 'live' && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 border border-emerald-400/40 px-2.5 py-1 text-[11px] font-extrabold text-emerald-700 ml-1">
+                <span className="h-2 w-2 rounded-full bg-emerald-500 animate-ping" />
+                Live
+              </span>
+            )}
+          </div>
         </div>
       </div>
 
