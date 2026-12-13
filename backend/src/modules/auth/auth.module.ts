@@ -15,6 +15,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { PassportModule, PassportStrategy } from '@nestjs/passport';
 import * as bcrypt from 'bcryptjs';
+import * as crypto from 'crypto';
 import { IsEmail, IsIn, IsOptional, IsString, MinLength } from 'class-validator';
 import { OAuth2Client } from 'google-auth-library';
 import { ExtractJwt, Strategy } from 'passport-jwt';
@@ -142,12 +143,19 @@ export class AuthService {
     return this.buildAuthResult(user);
   }
 
+  private safeEqualSecret(a: string, b: string): boolean {
+    const bufA = Buffer.from(a, 'utf8');
+    const bufB = Buffer.from(b, 'utf8');
+    if (bufA.length !== bufB.length) return false;
+    return crypto.timingSafeEqual(bufA, bufB);
+  }
+
   async registerAdmin(dto: AdminRegisterDto) {
     const configuredKey = this.configService.get<string>('ADMIN_SETUP_KEY')?.trim();
     if (!configuredKey) {
       throw new ForbiddenException('ADMIN_SETUP_KEY is not configured on the server');
     }
-    if (dto.adminSetupKey !== configuredKey) {
+    if (!this.safeEqualSecret(dto.adminSetupKey, configuredKey)) {
       throw new ForbiddenException('Invalid admin setup key');
     }
 
@@ -219,11 +227,14 @@ export class AuthService {
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       console.error('[AuthService] Google verifyIdToken failed:', detail);
-      throw new UnauthorizedException(`Invalid or expired Google ID token: ${detail}`);
+      throw new UnauthorizedException('Invalid or expired Google ID token');
     }
 
     if (!payload?.sub || !payload.email) {
       throw new UnauthorizedException('Google account payload is incomplete');
+    }
+    if (payload.email_verified !== true) {
+      throw new UnauthorizedException('Google account email is not verified');
     }
 
     const email = payload.email.toLowerCase().trim();

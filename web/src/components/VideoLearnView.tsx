@@ -425,7 +425,7 @@ export function VideoLearnView({
           setLiveTabProcessing(true);
           void blobToBase64(blob)
             .then((b64) =>
-              api.transcribeVideoAudio({
+              api.transcribeVideoAudio(token, {
                 audioBase64: b64,
                 mimeType: blob.type || 'audio/webm',
                 sourceLanguage: sourceLang,
@@ -474,7 +474,7 @@ export function VideoLearnView({
           : 'Tab audio selection cancelled.',
       );
     }
-  }, [locale, sourceLang, stopLiveTabTranslation]);
+  }, [locale, sourceLang, stopLiveTabTranslation, token]);
 
   // Find currently active subtitle cue
   const activeCueIndex = useMemo(() => {
@@ -542,7 +542,7 @@ export function VideoLearnView({
       }
       setTranslatingChunk(true);
       try {
-        const res = await api.translateVideoSubtitles({
+        const res = await api.translateVideoSubtitles(token, {
           lines: windowSlice.map((c) => ({ index: c.index, text: c.text })),
           sourceLanguage: lang,
           targetLanguage: 'vi',
@@ -565,7 +565,7 @@ export function VideoLearnView({
         setTranslatingChunk(false);
       }
     },
-    [],
+    [token],
   );
 
   // Trigger progressive translation automatically when playback nears untranslated lines
@@ -717,7 +717,7 @@ export function VideoLearnView({
     translatingIndicesRef.current.clear();
 
     try {
-      const res = await api.analyzeUniversalVideoUrl({
+      const res = await api.analyzeUniversalVideoUrl(token, {
         url: trimmed,
         sourceLanguage: langOverride ?? sourceLang,
       });
@@ -793,7 +793,7 @@ export function VideoLearnView({
     setNotice(null);
     try {
       const b64 = await blobToBase64(localVideoFile);
-      const res = await api.transcribeVideoAudio({
+      const res = await api.transcribeVideoAudio(token, {
         audioBase64: b64,
         mimeType: localVideoFile.type || 'video/mp4',
         sourceLanguage: sourceLang,
@@ -860,7 +860,7 @@ export function VideoLearnView({
     try {
       const prevCue = cues[cue.index - 1]?.text;
       const nextCue = cues[cue.index + 1]?.text;
-      const res = await api.explainVideoLine({
+      const res = await api.explainVideoLine(token, {
         sentence: cue.text,
         prevSentence: prevCue,
         nextSentence: nextCue,

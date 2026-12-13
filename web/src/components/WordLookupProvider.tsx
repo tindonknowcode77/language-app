@@ -109,10 +109,19 @@ export function WordLookupProvider({
 
       const myReqId = ++requestIdRef.current;
       setResult(null);
+      if (!token) {
+        setError(
+          locale === 'vi'
+            ? 'Vui lòng đăng nhập để tra nghĩa nhanh.'
+            : 'Please sign in to look up words.',
+        );
+        setLoading(false);
+        return;
+      }
       setLoading(true);
 
       void api
-        .quickLookupWord({
+        .quickLookupWord(token, {
           word: cleaned,
           contextSentence,
           language,
@@ -135,7 +144,7 @@ export function WordLookupProvider({
           setLoading(false);
         });
     },
-    [locale],
+    [locale, token],
   );
 
   // Close on Escape or outside click

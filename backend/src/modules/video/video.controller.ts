@@ -1,4 +1,5 @@
-import { Body, Controller, Post } from '@nestjs/common';
+import { Body, Controller, Post, UseGuards } from '@nestjs/common';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import {
   AnalyzeUniversalVideoUrlDto,
   ExplainVideoLineDto,
@@ -8,6 +9,7 @@ import {
 } from './dto/video.dto';
 import { VideoService } from './video.service';
 
+@UseGuards(JwtAuthGuard)
 @Controller('video')
 export class VideoController {
   constructor(private readonly videoService: VideoService) {}

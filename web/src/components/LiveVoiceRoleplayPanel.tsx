@@ -836,7 +836,11 @@ export function LiveVoiceRoleplayPanel({
       );
     }
 
-    const ws = new WebSocket(getWsProxyUrl());
+    const baseWsUrl = getWsProxyUrl();
+    const wsUrl = token
+      ? `${baseWsUrl}${baseWsUrl.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`
+      : baseWsUrl;
+    const ws = new WebSocket(wsUrl);
     wsRef.current = ws;
 
     ws.onopen = () => {

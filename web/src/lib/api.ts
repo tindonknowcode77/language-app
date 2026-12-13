@@ -499,25 +499,34 @@ export const api = {
     );
   },
 
-  quickLookupWord(body: {
-    word: string;
-    contextSentence?: string;
-    language?: 'en' | 'zh' | 'ja';
-  }): Promise<QuickWordLookupResult> {
-    return request<QuickWordLookupResult>('/dictionary/quick-lookup', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    });
+  quickLookupWord(
+    token: string,
+    body: {
+      word: string;
+      contextSentence?: string;
+      language?: 'en' | 'zh' | 'ja';
+    },
+  ): Promise<QuickWordLookupResult> {
+    return request<QuickWordLookupResult>(
+      '/dictionary/quick-lookup',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+      token,
+    );
   },
 
   retranslateDictionaryWordVi(
     word: string,
     language?: 'en' | 'zh' | 'ja',
+    token?: string,
   ): Promise<DictionaryEntry> {
     const suffix = language ? `?language=${language}` : '';
     return request<DictionaryEntry>(
       `/dictionary/word/${encodeURIComponent(word)}/translate-vi${suffix}`,
       { method: 'POST' },
+      token,
     );
   },
 
@@ -788,63 +797,98 @@ export const api = {
     );
   },
 
-  fetchYoutubeVideo(body: {
-    url: string;
-    sourceLanguage?: 'auto' | 'en' | 'zh' | 'ja';
-  }): Promise<FetchYoutubeVideoResponse> {
-    return request<FetchYoutubeVideoResponse>('/video/youtube', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    });
+  fetchYoutubeVideo(
+    token: string,
+    body: {
+      url: string;
+      sourceLanguage?: 'auto' | 'en' | 'zh' | 'ja';
+    },
+  ): Promise<FetchYoutubeVideoResponse> {
+    return request<FetchYoutubeVideoResponse>(
+      '/video/youtube',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+      token,
+    );
   },
 
-  analyzeUniversalVideoUrl(body: {
-    url: string;
-    sourceLanguage?: 'auto' | 'en' | 'zh' | 'ja';
-  }): Promise<FetchYoutubeVideoResponse> {
-    return request<FetchYoutubeVideoResponse>('/video/analyze-url', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    });
+  analyzeUniversalVideoUrl(
+    token: string,
+    body: {
+      url: string;
+      sourceLanguage?: 'auto' | 'en' | 'zh' | 'ja';
+    },
+  ): Promise<FetchYoutubeVideoResponse> {
+    return request<FetchYoutubeVideoResponse>(
+      '/video/analyze-url',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+      token,
+    );
   },
 
-  transcribeVideoAudio(body: {
-    audioBase64: string;
-    mimeType?: string;
-    sourceLanguage?: 'auto' | 'en' | 'zh' | 'ja';
-    offsetSeconds?: number;
-    mode?: 'full' | 'chunk';
-  }): Promise<TranscribeMediaAudioResponse> {
-    return request<TranscribeMediaAudioResponse>('/video/transcribe-audio', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    });
+  transcribeVideoAudio(
+    token: string,
+    body: {
+      audioBase64: string;
+      mimeType?: string;
+      sourceLanguage?: 'auto' | 'en' | 'zh' | 'ja';
+      offsetSeconds?: number;
+      mode?: 'full' | 'chunk';
+    },
+  ): Promise<TranscribeMediaAudioResponse> {
+    return request<TranscribeMediaAudioResponse>(
+      '/video/transcribe-audio',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+      token,
+    );
   },
 
-  translateVideoSubtitles(body: {
-    lines: Array<{ index: number; text: string }>;
-    sourceLanguage?: 'en' | 'zh' | 'ja';
-    targetLanguage?: 'vi' | 'en';
-  }): Promise<{ translations: Record<number, string>; provider: 'gemini' | 'fallback' }> {
+  translateVideoSubtitles(
+    token: string,
+    body: {
+      lines: Array<{ index: number; text: string }>;
+      sourceLanguage?: 'en' | 'zh' | 'ja';
+      targetLanguage?: 'vi' | 'en';
+    },
+  ): Promise<{ translations: Record<number, string>; provider: 'gemini' | 'fallback' }> {
     return request<{
       translations: Record<number, string>;
       provider: 'gemini' | 'fallback';
-    }>('/video/translate-batch', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    });
+    }>(
+      '/video/translate-batch',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+      token,
+    );
   },
 
-  explainVideoLine(body: {
-    sentence: string;
-    prevSentence?: string;
-    nextSentence?: string;
-    sourceLanguage?: 'en' | 'zh' | 'ja';
-    feedbackLanguage?: 'vi' | 'en';
-  }): Promise<VideoLineExplanation> {
-    return request<VideoLineExplanation>('/video/explain-line', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    });
+  explainVideoLine(
+    token: string,
+    body: {
+      sentence: string;
+      prevSentence?: string;
+      nextSentence?: string;
+      sourceLanguage?: 'en' | 'zh' | 'ja';
+      feedbackLanguage?: 'vi' | 'en';
+    },
+  ): Promise<VideoLineExplanation> {
+    return request<VideoLineExplanation>(
+      '/video/explain-line',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+      token,
+    );
   },
 };

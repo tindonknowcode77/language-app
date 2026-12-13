@@ -167,7 +167,11 @@ export function DictionaryView({
     setTranslatingVi(true);
     setError(null);
     try {
-      const updated = await api.retranslateDictionaryWordVi(word, language);
+      const updated = await api.retranslateDictionaryWordVi(
+        word,
+        language,
+        token,
+      );
       setSelectedWord(updated);
       setItems((prev) =>
         prev.map((item) => (item.word === updated.word ? updated : item)),

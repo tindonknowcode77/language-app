@@ -69,6 +69,7 @@ export class DictionaryController {
     );
   }
 
+  @UseGuards(JwtAuthGuard)
   @Post('quick-lookup')
   quickLookup(@Body() dto: QuickLookupDto) {
     return this.dictionaryService.quickLookup(dto);
@@ -89,6 +90,7 @@ export class DictionaryController {
     );
   }
 
+  @UseGuards(JwtAuthGuard)
   @Post('word/:word/translate-vi')
   retranslateWordToVietnamese(
     @Param('word') word: string,

@@ -1,3 +1,5 @@
+import * as dns from 'dns';
+import * as net from 'net';
 import {
   BadRequestException,
   Injectable,
@@ -107,6 +109,46 @@ function trackDisplayName(track: YoutubeCaptionTrack): string {
   return track.languageCode;
 }
 
+function isPrivateOrReservedIp(ip: string): boolean {
+  const cleaned = ip.trim().toLowerCase();
+  if (!cleaned) return true;
+
+  // Handle IPv4-mapped IPv6 (e.g. ::ffff:127.0.0.1)
+  if (cleaned.startsWith('::ffff:')) {
+    return isPrivateOrReservedIp(cleaned.slice(7));
+  }
+
+  const version = net.isIP(cleaned);
+  if (version === 4) {
+    const parts = cleaned.split('.').map(Number);
+    if (parts.length !== 4 || parts.some((n) => Number.isNaN(n))) return true;
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true; // link-local / cloud metadata
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+    if (a >= 224) return true; // multicast / reserved
+    return false;
+  }
+
+  if (version === 6) {
+    if (cleaned === '::' || cleaned === '::1') return true;
+    if (cleaned.startsWith('fc') || cleaned.startsWith('fd')) return true; // ULA
+    if (
+      cleaned.startsWith('fe8') ||
+      cleaned.startsWith('fe9') ||
+      cleaned.startsWith('fea') ||
+      cleaned.startsWith('feb')
+    ) {
+      return true; // link-local
+    }
+    return false;
+  }
+
+  return true;
+}
+
 function isSafePublicHttpUrl(rawUrl: string): URL | null {
   try {
     const parsed = new URL(
@@ -117,24 +159,77 @@ function isSafePublicHttpUrl(rawUrl: string): URL | null {
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       return null;
     }
+    if (parsed.username || parsed.password) {
+      return null;
+    }
     const host = parsed.hostname.toLowerCase();
     if (
       host === 'localhost' ||
-      host === '127.0.0.1' ||
-      host === '::1' ||
-      host === '0.0.0.0' ||
-      host.startsWith('10.') ||
-      host.startsWith('192.168.') ||
-      /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
-      host.startsWith('169.254.') ||
-      host.endsWith('.local')
+      host.endsWith('.localhost') ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal')
     ) {
+      return null;
+    }
+    if (net.isIP(host) && isPrivateOrReservedIp(host)) {
       return null;
     }
     return parsed;
   } catch {
     return null;
   }
+}
+
+async function assertSafeResolvedUrl(rawUrl: string): Promise<URL> {
+  const parsed = isSafePublicHttpUrl(rawUrl);
+  if (!parsed) {
+    throw new BadRequestException(
+      'Đường link không hợp lệ hoặc không được phép truy cập.',
+    );
+  }
+  const host = parsed.hostname;
+  if (!net.isIP(host)) {
+    try {
+      const records = await dns.promises.lookup(host, { all: true });
+      if (!records || records.length === 0) {
+        throw new BadRequestException('Không phân giải được tên miền của link.');
+      }
+      for (const rec of records) {
+        if (isPrivateOrReservedIp(rec.address)) {
+          throw new BadRequestException(
+            'Đường link trỏ về địa chỉ nội bộ không được phép truy cập.',
+          );
+        }
+      }
+    } catch (err) {
+      if (err instanceof BadRequestException) throw err;
+      throw new BadRequestException('Không thể xác minh tên miền của đường link.');
+    }
+  }
+  return parsed;
+}
+
+async function safeExternalFetch(
+  initialUrl: string,
+  init: RequestInit,
+  maxRedirects = 3,
+): Promise<Response> {
+  let currentUrl = initialUrl;
+  for (let hop = 0; hop <= maxRedirects; hop++) {
+    const safeUrl = await assertSafeResolvedUrl(currentUrl);
+    const res = await fetch(safeUrl.toString(), {
+      ...init,
+      redirect: 'manual',
+    });
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get('location');
+      if (!location) return res;
+      currentUrl = new URL(location, safeUrl).toString();
+      continue;
+    }
+    return res;
+  }
+  throw new BadRequestException('Đường link chuyển hướng quá nhiều lần.');
 }
 
 @Injectable()
@@ -911,7 +1006,7 @@ ${JSON.stringify(lines)}`;
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 7000);
       try {
-        const res = await fetch(cleanUrl, {
+        const res = await safeExternalFetch(cleanUrl, {
           method: 'GET',
           headers: {
             'User-Agent':
@@ -964,7 +1059,7 @@ ${JSON.stringify(lines)}`;
       try {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 15000);
-        const mediaRes = await fetch(resolvedMediaUrl, {
+        const mediaRes = await safeExternalFetch(resolvedMediaUrl, {
           signal: controller.signal,
         });
         clearTimeout(timer);

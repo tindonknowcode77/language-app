@@ -1,10 +1,16 @@
 require('dotenv').config();
+const jwt = require('jsonwebtoken');
 const WebSocket = require('ws');
 const { PERSONAS } = require('./personas');
 
 // Dùng WS_PROXY_PORT (mặc định 8080) để không trùng với PORT=3000 của NestJS backend
 const PORT = Number(process.env.WS_PROXY_PORT || 8080);
 const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
+const JWT_SECRET = (process.env.JWT_SECRET || '').trim();
+const ALLOWED_ORIGINS = (process.env.CORS_ORIGIN || 'http://localhost:3001')
+  .split(',')
+  .map((o) => o.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
 
 const LIVE_MODEL_CANDIDATES = [
   process.env.GEMINI_LIVE_MODEL || 'models/gemini-4-live',
@@ -31,11 +37,45 @@ if (!GEMINI_API_KEY) {
   process.exit(1);
 }
 
-const wss = new WebSocket.Server({ port: PORT, perMessageDeflate: false });
-console.log(`🚀 WebSocket Proxy (Gemini Live) đang chạy tại ws://localhost:${PORT}`);
+if (!JWT_SECRET) {
+  console.error('❌ Thiếu JWT_SECRET trong backend/.env!');
+  process.exit(1);
+}
 
-wss.on('connection', (clientWs) => {
-  console.log('📱 Client đã kết nối tới WebSocket Proxy.');
+const wss = new WebSocket.Server({
+  port: PORT,
+  perMessageDeflate: false,
+  maxPayload: 2 * 1024 * 1024,
+  verifyClient: (info, done) => {
+    // 1. Validate browser Origin against CORS_ORIGIN allowlist
+    const origin = (info.origin || '').replace(/\/+$/, '');
+    if (origin && ALLOWED_ORIGINS.length > 0 && !ALLOWED_ORIGINS.includes(origin)) {
+      console.warn(`🚫 Từ chối WebSocket từ Origin không hợp lệ: ${origin}`);
+      return done(false, 403, 'Forbidden Origin');
+    }
+
+    // 2. Verify JWT token passed in query string (?token=...)
+    try {
+      const parsedUrl = new URL(info.req.url || '/', `http://localhost:${PORT}`);
+      const token = parsedUrl.searchParams.get('token');
+      if (!token) {
+        return done(false, 401, 'Unauthorized: Missing token');
+      }
+      const payload = jwt.verify(token, JWT_SECRET);
+      info.req.authUser = payload;
+      return done(true);
+    } catch {
+      return done(false, 401, 'Unauthorized: Invalid or expired token');
+    }
+  },
+});
+console.log(
+  `🚀 WebSocket Proxy (Gemini Live, JWT-protected) đang chạy tại ws://localhost:${PORT}`,
+);
+
+wss.on('connection', (clientWs, req) => {
+  const userEmail = req?.authUser?.email || 'authenticated-user';
+  console.log(`📱 Client đã xác thực (${userEmail}) kết nối tới WebSocket Proxy.`);
 
   let geminiWs = null;
   let currentPersonaKey = 'chill';
