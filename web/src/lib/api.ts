@@ -10,6 +10,7 @@ import type {
   DictionarySearchResponse,
   DictionaryStats,
   DictionarySyncStatus,
+  FetchYoutubeVideoResponse,
   GoogleAuthConfig,
   Lesson,
   LessonAttemptResponse,
@@ -30,6 +31,7 @@ import type {
   SpeechEvaluation,
   SrsDueCard,
   UserRole,
+  VideoLineExplanation,
 } from './types';
 
 function getApiBaseUrl(): string {
@@ -783,5 +785,42 @@ export const api = {
       { method: 'DELETE' },
       token,
     );
+  },
+
+  fetchYoutubeVideo(body: {
+    url: string;
+    sourceLanguage?: 'auto' | 'en' | 'zh' | 'ja';
+  }): Promise<FetchYoutubeVideoResponse> {
+    return request<FetchYoutubeVideoResponse>('/video/youtube', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  translateVideoSubtitles(body: {
+    lines: Array<{ index: number; text: string }>;
+    sourceLanguage?: 'en' | 'zh' | 'ja';
+    targetLanguage?: 'vi' | 'en';
+  }): Promise<{ translations: Record<number, string>; provider: 'gemini' | 'fallback' }> {
+    return request<{
+      translations: Record<number, string>;
+      provider: 'gemini' | 'fallback';
+    }>('/video/translate-batch', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  explainVideoLine(body: {
+    sentence: string;
+    prevSentence?: string;
+    nextSentence?: string;
+    sourceLanguage?: 'en' | 'zh' | 'ja';
+    feedbackLanguage?: 'vi' | 'en';
+  }): Promise<VideoLineExplanation> {
+    return request<VideoLineExplanation>('/video/explain-line', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
   },
 };

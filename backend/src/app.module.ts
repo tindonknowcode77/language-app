@@ -10,6 +10,7 @@ import { ProgressModule } from './modules/progress/progress.module';
 import { AiSpeechModule } from './modules/ai-speech/ai-speech.module';
 import { DictionaryModule } from './modules/dictionary/dictionary.module';
 import { RoleplayModule } from './modules/roleplay/roleplay.module';
+import { VideoModule } from './modules/video/video.module';
 
 @Module({
   imports: [
@@ -44,6 +45,7 @@ import { RoleplayModule } from './modules/roleplay/roleplay.module';
     AiSpeechModule,
     DictionaryModule,
     RoleplayModule,
+    VideoModule,
   ],
 })
 export class AppModule {}

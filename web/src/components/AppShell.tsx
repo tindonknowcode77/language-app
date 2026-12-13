@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BookA,
+  Clapperboard,
   Flame,
   Layers,
   LogOut,
@@ -21,6 +22,7 @@ import { OnboardingView } from '@/components/OnboardingView';
 import { ProfileView } from '@/components/ProfileView';
 import { RoleplayStudioView } from '@/components/RoleplayStudioView';
 import { SrsReviewView } from '@/components/SrsReviewView';
+import { VideoLearnView } from '@/components/VideoLearnView';
 import { WordLookupProvider } from '@/components/WordLookupProvider';
 import VariableFontHoverNav from '@/components/ui/m-variable-font-hover-1';
 import { api } from '@/lib/api';
@@ -40,6 +42,7 @@ type TabKey =
   | 'admin'
   | 'porky'
   | 'roleplay'
+  | 'video'
   | 'dictionary'
   | 'srs'
   | 'profile';
@@ -267,6 +270,11 @@ export function AppShell() {
       icon: <MessagesSquare className="h-4 w-4" />,
     },
     {
+      key: 'video',
+      label: tr(locale, 'navVideo'),
+      icon: <Clapperboard className="h-4 w-4" />,
+    },
+    {
       key: 'dictionary',
       label: tr(locale, 'navDictionary'),
       icon: <BookA className="h-4 w-4" />,
@@ -473,6 +481,14 @@ export function AppShell() {
                   onAnalyzeAudio={handleAnalyzeAudio}
                   onWordSavedToSrs={handleRefreshCards}
                   onXpUpdated={handleRefreshSummary}
+                />
+              )}
+              {tab === 'video' && (
+                <VideoLearnView
+                  locale={locale}
+                  token={session.accessToken}
+                  onWordSavedToSrs={handleRefreshCards}
+                  onPracticeSpeech={handlePracticeSpeech}
                 />
               )}
               {tab === 'profile' && (
