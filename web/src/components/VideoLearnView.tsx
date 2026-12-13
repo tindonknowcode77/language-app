@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   BookmarkCheck,
   BookmarkPlus,
@@ -20,6 +21,7 @@ import {
   Loader2,
   Mic,
   Pause,
+  PictureInPicture2,
   Play,
   Radio,
   Repeat,
@@ -79,6 +81,13 @@ declare global {
       };
     };
     onYouTubeIframeAPIReady?: () => void;
+    documentPictureInPicture?: {
+      requestWindow: (options?: {
+        width?: number;
+        height?: number;
+      }) => Promise<Window>;
+      window?: Window | null;
+    };
   }
 }
 
@@ -264,6 +273,18 @@ export function VideoLearnView({
   const liveTabRecorderRef = useRef<MediaRecorder | null>(null);
   const liveTabTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // Floating Always-on-Top PiP Subtitle Overlay (floats directly over TikTok / Netflix / Facebook / ANY tab!)
+  const [pipWindow, setPipWindow] = useState<Window | null>(null);
+  const [pipCanvasActive, setPipCanvasActive] = useState(false);
+  const [pipWordLookup, setPipWordLookup] = useState<{
+    word: string;
+    loading: boolean;
+    phonetic?: string;
+    meaningVi?: string;
+  } | null>(null);
+  const pipCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const pipVideoRef = useRef<HTMLVideoElement | null>(null);
+
   // Playback & dual-subtitle controls
   const [currentTime, setCurrentTime] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -330,11 +351,206 @@ export function VideoLearnView({
     }
   }, []);
 
+  const closeFloatingSubtitleOverlay = useCallback(() => {
+    if (pipWindow && !pipWindow.closed) {
+      try {
+        pipWindow.close();
+      } catch {
+        // ignore
+      }
+    }
+    setPipWindow(null);
+    setPipWordLookup(null);
+
+    if (typeof document !== 'undefined' && document.pictureInPictureElement) {
+      document.exitPictureInPicture().catch(() => {});
+    }
+    if (pipVideoRef.current) {
+      try {
+        pipVideoRef.current.pause();
+        const stream = pipVideoRef.current.srcObject as MediaStream | null;
+        stream?.getTracks().forEach((t) => t.stop());
+        pipVideoRef.current.srcObject = null;
+      } catch {
+        // ignore
+      }
+      pipVideoRef.current = null;
+    }
+    setPipCanvasActive(false);
+  }, [pipWindow]);
+
+  const drawCanvasPipFrame = useCallback(
+    (orig: string, vi: string, listening: boolean) => {
+      const canvas = pipCanvasRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const W = canvas.width;
+      const H = canvas.height;
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, W, H);
+
+      // Subtle header strip
+      ctx.fillStyle = '#ec4899';
+      ctx.font = 'bold 20px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(
+        listening ? '🐷 Hungeo Live Sub • Đang dịch' : '🐷 Hungeo Live Sub',
+        24,
+        34,
+      );
+
+      const drawWrapped = (
+        text: string,
+        yStart: number,
+        maxWidth: number,
+        lineHeight: number,
+        maxLines: number,
+      ) => {
+        const words = text.split(/\s+/);
+        const lines: string[] = [];
+        let line = '';
+        for (const w of words) {
+          const test = line ? `${line} ${w}` : w;
+          if (ctx.measureText(test).width > maxWidth && line) {
+            lines.push(line);
+            line = w;
+          } else {
+            line = test;
+          }
+        }
+        if (line) lines.push(line);
+        const clipped = lines.slice(0, maxLines);
+        clipped.forEach((l, i) => {
+          ctx.fillText(l, W / 2, yStart + i * lineHeight);
+        });
+        return yStart + clipped.length * lineHeight;
+      };
+
+      ctx.textAlign = 'center';
+      if (!orig) {
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '600 24px system-ui, -apple-system, sans-serif';
+        ctx.fillText(
+          'Đang lắng nghe âm thanh từ Tab video của bạn...',
+          W / 2,
+          H / 2 + 12,
+        );
+        return;
+      }
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 32px system-ui, -apple-system, sans-serif';
+      const nextY = drawWrapped(orig, 94, W - 64, 40, 2);
+
+      if (showViSub && vi) {
+        ctx.fillStyle = '#fcd34d';
+        ctx.font = '600 26px system-ui, -apple-system, sans-serif';
+        drawWrapped(vi, nextY + 14, W - 64, 34, 2);
+      }
+    },
+    [showViSub],
+  );
+
+  const openFloatingSubtitleOverlay = useCallback(async () => {
+    setLiveTabError(null);
+    if (typeof window === 'undefined') return;
+
+    // 1. Primary: Chrome/Edge Document Picture-in-Picture (interactive always-on-top HTML bar!)
+    if (window.documentPictureInPicture?.requestWindow) {
+      try {
+        if (pipWindow && !pipWindow.closed) {
+          pipWindow.focus();
+          return;
+        }
+        const win = await window.documentPictureInPicture.requestWindow({
+          width: 680,
+          height: 190,
+        });
+        win.document.title = 'Hungeo Live Subtitles';
+        win.document.body.style.margin = '0';
+        win.document.body.style.padding = '0';
+        win.document.body.style.backgroundColor = '#0f172a';
+        win.document.body.style.fontFamily =
+          'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+        win.document.body.style.overflow = 'hidden';
+
+        win.addEventListener('pagehide', () => {
+          setPipWindow(null);
+          setPipWordLookup(null);
+        });
+
+        setPipWindow(win);
+        return;
+      } catch {
+        // Fall through to Canvas Video PiP fallback
+      }
+    }
+
+    // 2. Fallback: Canvas-to-Video Picture-in-Picture (works on Safari/Firefox/older browsers)
+    try {
+      const canvas = pipCanvasRef.current || document.createElement('canvas');
+      canvas.width = 960;
+      canvas.height = 240;
+      pipCanvasRef.current = canvas;
+
+      const latest = liveTabCues[liveTabCues.length - 1];
+      drawCanvasPipFrame(
+        latest?.text || '',
+        latest?.translationVi || '',
+        liveTabActive,
+      );
+
+      const stream = canvas.captureStream(5);
+      const video = pipVideoRef.current || document.createElement('video');
+      video.muted = true;
+      video.playsInline = true;
+      video.srcObject = stream;
+      pipVideoRef.current = video;
+
+      await video.play();
+      if ('requestPictureInPicture' in video) {
+        await video.requestPictureInPicture();
+        setPipCanvasActive(true);
+        video.addEventListener(
+          'leavepictureinpicture',
+          () => setPipCanvasActive(false),
+          { once: true },
+        );
+      } else {
+        setLiveTabError(
+          locale === 'vi'
+            ? 'Trình duyệt của bạn chưa hỗ trợ cửa sổ nổi Picture-in-Picture. Hãy dùng Chrome hoặc Edge mới nhất.'
+            : 'Your browser does not support Picture-in-Picture.',
+        );
+      }
+    } catch {
+      setLiveTabError(
+        locale === 'vi'
+          ? 'Không mở được cửa sổ phụ đề nổi. Hãy bấm trực tiếp nút "Mở phụ đề nổi (PiP)" trên Chrome/Edge.'
+          : 'Could not open floating Picture-in-Picture window.',
+      );
+    }
+  }, [drawCanvasPipFrame, liveTabActive, liveTabCues, locale, pipWindow]);
+
+  // Keep Canvas Video PiP frame synced whenever a new live cue arrives
+  useEffect(() => {
+    if (!pipCanvasActive) return;
+    const latest = liveTabCues[liveTabCues.length - 1];
+    drawCanvasPipFrame(
+      latest?.text || '',
+      latest?.translationVi || '',
+      liveTabActive,
+    );
+  }, [drawCanvasPipFrame, liveTabActive, liveTabCues, pipCanvasActive]);
+
   useEffect(() => {
     return () => {
       stopLiveTabTranslation();
+      closeFloatingSubtitleOverlay();
     };
-  }, [stopLiveTabTranslation]);
+  }, [closeFloatingSubtitleOverlay, stopLiveTabTranslation]);
 
   const blobToBase64 = (blob: Blob): Promise<string> =>
     new Promise((resolve, reject) => {
@@ -1153,7 +1369,7 @@ export function VideoLearnView({
                 </p>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <select
                   value={sourceLang}
                   onChange={(e) =>
@@ -1176,8 +1392,8 @@ export function VideoLearnView({
                   >
                     <Headphones className="h-4 w-4" />
                     {locale === 'vi'
-                      ? 'Chọn Tab & Dịch ngay'
-                      : 'Pick Tab & Translate'}
+                      ? '1. Chọn Tab & Dịch ngay'
+                      : '1. Pick Tab & Translate'}
                   </button>
                 ) : (
                   <button
@@ -1189,6 +1405,29 @@ export function VideoLearnView({
                     {locale === 'vi' ? 'Dừng dịch Tab' : 'Stop Live Tab'}
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    pipWindow || pipCanvasActive
+                      ? closeFloatingSubtitleOverlay()
+                      : void openFloatingSubtitleOverlay()
+                  }
+                  className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2.5 text-xs font-extrabold shadow-md transition ${
+                    pipWindow || pipCanvasActive
+                      ? 'bg-slate-900 text-amber-300 border border-amber-400/40'
+                      : 'bg-gradient-to-r from-pink-600 to-indigo-600 hover:from-pink-700 hover:to-indigo-700 text-white'
+                  }`}
+                >
+                  <PictureInPicture2 className="h-4 w-4" />
+                  {pipWindow || pipCanvasActive
+                    ? locale === 'vi'
+                      ? 'Đóng phụ đề nổi (PiP)'
+                      : 'Close Floating Sub'
+                    : locale === 'vi'
+                      ? '2. Mở phụ đề nổi đè lên Tab kia'
+                      : '2. Float Subtitles Over Tab'}
+                </button>
               </div>
             </div>
 
@@ -1940,6 +2179,277 @@ export function VideoLearnView({
           </div>
         </div>
       )}
+
+      {/* Always-On-Top Floating Picture-in-Picture Dual Subtitle Window (floats directly over TikTok / Netflix / Facebook / ANY tab!) */}
+      {pipWindow &&
+        !pipWindow.closed &&
+        createPortal(
+          (() => {
+            const latestLive =
+              liveTabCues.length > 0
+                ? liveTabCues[liveTabCues.length - 1]
+                : activeCue;
+            const latestKey = latestLive
+              ? latestLive.text.trim().toLowerCase()
+              : '';
+            const latestSaved = Boolean(latestKey && savedKeys[latestKey]);
+
+            const handlePipWordClick = (word: string, sentence: string) => {
+              const cleaned = word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+              if (!cleaned) return;
+              setPipWordLookup({ word: cleaned, loading: true });
+              void api
+                .quickLookupWord(token, {
+                  word: cleaned,
+                  contextSentence: sentence,
+                  language: detectedLang,
+                })
+                .then((res) => {
+                  setPipWordLookup({
+                    word: res.word,
+                    loading: false,
+                    phonetic: res.phonetic,
+                    meaningVi: res.meaningVi,
+                  });
+                })
+                .catch(() => {
+                  setPipWordLookup({
+                    word: cleaned,
+                    loading: false,
+                    meaningVi: 'Không tra được nghĩa lúc này.',
+                  });
+                });
+            };
+
+            return (
+              <div
+                style={{
+                  height: '100vh',
+                  width: '100vw',
+                  boxSizing: 'border-box',
+                  background:
+                    'linear-gradient(135deg, #0f172a 0%, #1e1b4b 100%)',
+                  color: '#ffffff',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'space-between',
+                  padding: '10px 14px',
+                  border: '1px solid rgba(236,72,153,0.35)',
+                }}
+              >
+                {/* Mini Top Bar */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '8px',
+                    fontSize: '11px',
+                    color: '#cbd5e1',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 800 }}>
+                    <span>🐷 Hungeo Live Sub</span>
+                    {liveTabActive && (
+                      <span
+                        style={{
+                          background: 'rgba(16,185,129,0.2)',
+                          color: '#34d399',
+                          borderRadius: '999px',
+                          padding: '1px 8px',
+                          fontSize: '10px',
+                        }}
+                      >
+                        {liveTabProcessing ? '● Đang dịch...' : '● Đang nghe'}
+                      </span>
+                    )}
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <button
+                      type="button"
+                      onClick={() => setShowViSub((v) => !v)}
+                      style={{
+                        border: 'none',
+                        borderRadius: '999px',
+                        padding: '3px 9px',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        background: showViSub
+                          ? 'rgba(251,191,36,0.22)'
+                          : 'rgba(148,163,184,0.2)',
+                        color: showViSub ? '#fcd34d' : '#cbd5e1',
+                      }}
+                    >
+                      🇻🇳 {showViSub ? 'Hiện' : 'Ẩn'}
+                    </button>
+
+                    {latestLive && (
+                      <button
+                        type="button"
+                        disabled={latestSaved}
+                        onClick={() =>
+                          void handleSavePhraseToSrs({
+                            phrase: latestLive.text,
+                            translationVi:
+                              latestLive.translationVi || latestLive.text,
+                            usageNoteVi: 'Hungeo Floating Live Sub',
+                          })
+                        }
+                        style={{
+                          border: 'none',
+                          borderRadius: '999px',
+                          padding: '3px 9px',
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          cursor: latestSaved ? 'default' : 'pointer',
+                          background: latestSaved ? '#059669' : '#4f46e5',
+                          color: '#ffffff',
+                        }}
+                      >
+                        {latestSaved ? '✓ SRS' : '+ SRS'}
+                      </button>
+                    )}
+
+                    {liveTabActive && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          stopLiveTabTranslation();
+                          closeFloatingSubtitleOverlay();
+                        }}
+                        style={{
+                          border: 'none',
+                          borderRadius: '999px',
+                          padding: '3px 9px',
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          background: '#e11d48',
+                          color: '#ffffff',
+                        }}
+                      >
+                        Dừng
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Main Dual Subtitle Center */}
+                <div
+                  style={{
+                    flex: 1,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    textAlign: 'center',
+                    gap: '6px',
+                    padding: '4px 6px',
+                    overflow: 'hidden',
+                  }}
+                >
+                  {latestLive ? (
+                    <>
+                      <div
+                        style={{
+                          fontSize: '17px',
+                          fontWeight: 800,
+                          lineHeight: 1.35,
+                          color: '#ffffff',
+                        }}
+                      >
+                        {latestLive.text.split(/(\s+)/).map((tok, i) =>
+                          /\s+/.test(tok) ? (
+                            <React.Fragment key={i}>{tok}</React.Fragment>
+                          ) : (
+                            <span
+                              key={i}
+                              onClick={() =>
+                                handlePipWordClick(tok, latestLive.text)
+                              }
+                              title="Nhấn để xem nghĩa từ này"
+                              style={{
+                                cursor: 'pointer',
+                                borderRadius: '4px',
+                                padding: '0 2px',
+                              }}
+                            >
+                              {tok}
+                            </span>
+                          ),
+                        )}
+                      </div>
+                      {showViSub && latestLive.translationVi && (
+                        <div
+                          style={{
+                            fontSize: '15px',
+                            fontWeight: 600,
+                            lineHeight: 1.35,
+                            color: '#fcd34d',
+                          }}
+                        >
+                          {latestLive.translationVi}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div style={{ fontSize: '13px', color: '#94a3b8' }}>
+                      🎧 Chuyển qua tab video của bạn và bấm Phát — phụ đề song ngữ sẽ nổi ngay tại đây!
+                    </div>
+                  )}
+                </div>
+
+                {/* Inline Quick Word Lookup Strip inside PiP */}
+                {pipWordLookup && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '8px',
+                      background: 'rgba(255,255,255,0.1)',
+                      borderRadius: '10px',
+                      padding: '5px 10px',
+                      fontSize: '12px',
+                    }}
+                  >
+                    <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <strong style={{ color: '#f9a8d4' }}>
+                        {pipWordLookup.word}
+                      </strong>
+                      {pipWordLookup.phonetic ? (
+                        <span style={{ color: '#a5b4fc', marginLeft: '6px' }}>
+                          {pipWordLookup.phonetic}
+                        </span>
+                      ) : null}
+                      <span style={{ marginLeft: '8px', color: '#ffffff' }}>
+                        {pipWordLookup.loading
+                          ? 'Đang tra nghĩa...'
+                          : `→ ${pipWordLookup.meaningVi || ''}`}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPipWordLookup(null)}
+                      style={{
+                        border: 'none',
+                        background: 'transparent',
+                        color: '#cbd5e1',
+                        cursor: 'pointer',
+                        fontWeight: 700,
+                      }}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })(),
+          pipWindow.document.body,
+        )}
     </div>
   );
 }
