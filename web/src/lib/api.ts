@@ -33,6 +33,7 @@ import type {
   TranscribeMediaAudioResponse,
   UserRole,
   VideoLineExplanation,
+  VideoTranslationStyle,
 } from './types';
 
 function getApiBaseUrl(): string {
@@ -802,6 +803,8 @@ export const api = {
     body: {
       url: string;
       sourceLanguage?: 'auto' | 'en' | 'zh' | 'ja';
+      translationStyle?: VideoTranslationStyle;
+      preferAiTranslation?: boolean;
     },
   ): Promise<FetchYoutubeVideoResponse> {
     return request<FetchYoutubeVideoResponse>(
@@ -819,6 +822,8 @@ export const api = {
     body: {
       url: string;
       sourceLanguage?: 'auto' | 'en' | 'zh' | 'ja';
+      translationStyle?: VideoTranslationStyle;
+      preferAiTranslation?: boolean;
     },
   ): Promise<FetchYoutubeVideoResponse> {
     return request<FetchYoutubeVideoResponse>(
@@ -837,6 +842,8 @@ export const api = {
       audioBase64: string;
       mimeType?: string;
       sourceLanguage?: 'auto' | 'en' | 'zh' | 'ja';
+      translationStyle?: VideoTranslationStyle;
+      previousContext?: string;
       offsetSeconds?: number;
       mode?: 'full' | 'chunk';
     },
@@ -857,6 +864,9 @@ export const api = {
       lines: Array<{ index: number; text: string }>;
       sourceLanguage?: 'en' | 'zh' | 'ja';
       targetLanguage?: 'vi' | 'en';
+      translationStyle?: VideoTranslationStyle;
+      videoTitle?: string;
+      previousContext?: string;
     },
   ): Promise<{ translations: Record<number, string>; provider: 'gemini' | 'fallback' }> {
     return request<{

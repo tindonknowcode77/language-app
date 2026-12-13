@@ -414,6 +414,8 @@ export interface SavedLiveSession {
   createdAt: string;
 }
 
+export type VideoTranslationStyle = 'natural' | 'casual' | 'formal';
+
 export interface VideoSubtitleCue {
   index: number;
   start: number;

@@ -12,6 +12,7 @@ import {
   FetchYoutubeSubtitlesDto,
   TranscribeMediaAudioDto,
   TranslateSubtitlesDto,
+  VideoTranslationStyle,
 } from './dto/video.dto';
 
 export type VideoLanguage = 'en' | 'zh' | 'ja';
@@ -232,6 +233,28 @@ async function safeExternalFetch(
   throw new BadRequestException('Đường link chuyển hướng quá nhiều lần.');
 }
 
+function buildStyleDirective(style: VideoTranslationStyle = 'natural'): string {
+  switch (style) {
+    case 'casual':
+      return [
+        'Tone: Young, lively, everyday spoken Vietnamese (như sub Vlog / TikTok / Anime / bạn bè trò chuyện).',
+        'Use natural particles where appropriate (nha, nhé, luôn, á, trời ơi, thật sự, kiểu như...) without overdoing cringe slang.',
+        'Use friendly pronouns (mình/bạn, tớ/cậu, tui/mấy bạn) consistently with the speaker.',
+      ].join('\n');
+    case 'formal':
+      return [
+        'Tone: Clear, polished, articulate Vietnamese (như sub TED Talk / thuyết trình / phỏng vấn chuyên nghiệp).',
+        'Keep phrasing crisp, accurate, smooth and natural when spoken aloud — never stiff or word-for-word academic.',
+      ].join('\n');
+    default:
+      return [
+        'Tone: Authentic, ultra-natural Vietnamese movie/Netflix subtitle style (như người Việt nói chuyện thực tế ngoài đời).',
+        'Adapt idioms, phrasal verbs, humor, and cultural expressions into natural Vietnamese equivalents instead of literal word-for-word translation.',
+        'Keep pronouns consistent and natural for the context (mình, tôi, bạn, anh/chị, mọi người — drop redundant pronouns when Vietnamese sounds cleaner without them).',
+      ].join('\n');
+  }
+}
+
 @Injectable()
 export class VideoService {
   private readonly logger = new Logger(VideoService.name);
@@ -411,6 +434,7 @@ export class VideoService {
   private async callGeminiPartsJson<T>(
     parts: Array<Record<string, unknown>>,
     timeoutMs = 25000,
+    temperature = 0.35,
   ): Promise<T> {
     const apiKey = this.configService.get<string>('GEMINI_API_KEY')?.trim();
     if (!apiKey) {
@@ -422,8 +446,8 @@ export class VideoService {
     const models = Array.from(
       new Set([
         configured,
-        'gemini-3.5-flash-lite',
         'gemini-3.5-flash',
+        'gemini-3.5-flash-lite',
         'gemini-3.1-flash-lite',
       ]),
     );
@@ -444,7 +468,7 @@ export class VideoService {
             contents: [{ parts }],
             generationConfig: {
               responseMimeType: 'application/json',
-              temperature: 0.2,
+              temperature,
             },
           }),
         });
@@ -502,6 +526,7 @@ export class VideoService {
   private async transcribeYoutubeDirectlyWithGemini(
     videoId: string,
     sourceLanguage: 'auto' | 'en' | 'zh' | 'ja',
+    translationStyle: VideoTranslationStyle = 'natural',
   ): Promise<{ detectedLanguage: VideoLanguage; cues: VideoSubtitleCue[] }> {
     const langHint =
       sourceLanguage === 'auto'
@@ -524,22 +549,25 @@ export class VideoService {
           },
         },
         {
-          text: `Listen carefully to the spoken dialogue in this video and produce accurate, synced bilingual subtitles.
+          text: `You are an elite Vietnamese film & video subtitle localizer (chuẩn sub phim Netflix).
+Listen carefully to the spoken dialogue in this video and produce synced bilingual subtitles.
 - Source language hint: ${langHint}
-- Split into short, readable subtitle lines (1 sentence or natural clause per line, ~2 to 6 seconds each).
-- Provide accurate start and end timestamps in seconds.
-- Provide a natural, conversational Vietnamese translation ("translationVi") for every line.
+- ${buildStyleDirective(translationStyle)}
+- Split into natural, easy-to-read subtitle lines (1 spoken thought per line, ~2 to 6 seconds each).
+- NEVER translate word-for-word. Translate by meaning, emotion, tone, and real-life Vietnamese phrasing.
+- Keep Vietnamese concise enough to read comfortably while watching.
 
 Return ONLY valid JSON:
 {
   "detectedLanguage": "en" | "zh" | "ja",
   "cues": [
-    { "start": 0.5, "end": 4.2, "text": "Original spoken line", "translationVi": "Bản dịch tiếng Việt tự nhiên" }
+    { "start": 0.5, "end": 4.2, "text": "Original spoken line", "translationVi": "Bản dịch tiếng Việt mượt, tự nhiên như người Việt nói" }
   ]
 }`,
         },
       ],
       45000,
+      0.35,
     );
 
     const detectedLanguage = normalizeLanguageCode(
@@ -583,30 +611,40 @@ Return ONLY valid JSON:
       dto.sourceLanguage && dto.sourceLanguage !== 'auto'
         ? dto.sourceLanguage
         : 'auto-detect (en, zh, or ja)';
+    const styleDirective = buildStyleDirective(dto.translationStyle || 'natural');
+    const prevCtx = (dto.previousContext || '').trim().slice(-320);
 
     const prompt =
       mode === 'chunk'
-        ? `Listen to this short live video/audio clip (~4-6 seconds).
+        ? `You are a real-time Vietnamese subtitle localizer listening to a live video clip (~4-6 seconds).
 If there is NO clear human speech (only silence, background noise, or pure instrumental music), return {"detectedLanguage":"en","hasSpeech":false,"cues":[]}.
-Otherwise, transcribe the spoken sentence(s) accurately in their original language (hint: ${langHint}) and translate naturally into Vietnamese.
+Otherwise:
+- Transcribe the spoken line(s) accurately in their original language (hint: ${langHint}).
+- Translate into ultra-natural, idiomatic Vietnamese matching the speaker's emotion and flow — NEVER literal/robotic Google-Translate style!
+- ${styleDirective}
+${prevCtx ? `- Previous spoken lines for continuity & consistent Vietnamese pronouns:\n${prevCtx}` : ''}
+
 Return ONLY valid JSON:
 {
   "detectedLanguage": "en" | "zh" | "ja",
   "hasSpeech": true,
   "cues": [
-    { "start": 0, "end": 4.5, "text": "Spoken text in original language", "translationVi": "Bản dịch tiếng Việt tự nhiên" }
+    { "start": 0, "end": 4.5, "text": "Spoken text in original language", "translationVi": "Bản dịch tiếng Việt siêu tự nhiên" }
   ]
 }`
-        : `Listen to this audio/video clip and generate synced bilingual subtitles with timestamps in seconds.
+        : `You are an elite Vietnamese subtitle localizer (chuẩn sub phim Netflix).
+Listen to this audio/video clip and generate synced bilingual subtitles with timestamps in seconds.
 - Language hint: ${langHint}
+- ${styleDirective}
 - Split into natural readable subtitle lines (~2-6 seconds each).
-- Translate every line naturally into spoken Vietnamese ("translationVi").
+- Translate by real meaning, nuance, idioms, and conversational flow in Vietnamese — NEVER word-for-word.
+
 Return ONLY valid JSON:
 {
   "detectedLanguage": "en" | "zh" | "ja",
   "hasSpeech": true,
   "cues": [
-    { "start": 0.0, "end": 3.5, "text": "Original spoken text", "translationVi": "Bản dịch tiếng Việt tự nhiên" }
+    { "start": 0.0, "end": 3.5, "text": "Original spoken text", "translationVi": "Bản dịch tiếng Việt mượt, tự nhiên" }
   ]
 }`;
 
@@ -683,12 +721,26 @@ Return ONLY valid JSON:
     const srcLang = dto.sourceLanguage || 'en';
     const targetLabel =
       dto.targetLanguage === 'en'
-        ? 'natural English'
-        : 'natural spoken Vietnamese';
+        ? 'natural spoken English'
+        : 'ultra-natural, idiomatic spoken Vietnamese';
+    const styleDirective = buildStyleDirective(dto.translationStyle || 'natural');
+    const titleHint = (dto.videoTitle || '').trim().slice(0, 140);
+    const prevCtx = (dto.previousContext || '').trim().slice(-320);
 
-    const prompt = `You are a professional subtitle translator for language learners.
-Translate each video subtitle line below into concise, natural ${targetLabel} that fits the continuous flow of the video conversation.
-Keep each translation short enough to read comfortably as a subtitle (1 line).
+    const prompt = `You are a top Vietnamese Netflix/cinema subtitle translator localizing a real video.
+Translate each subtitle line below into ${targetLabel}.
+
+Context:
+${titleHint ? `- Video title: "${titleHint}"` : '- General real-life video'}
+${prevCtx ? `- Previous lines right before this segment (for continuity & pronoun consistency):\n${prevCtx}` : ''}
+
+Strict quality rules:
+1. ${styleDirective}
+2. Read the WHOLE sequence of lines together BEFORE translating each line! Many subtitle lines split a single sentence across 2–3 cues — make the Vietnamese flow seamlessly across consecutive lines without awkward repetition or broken grammar.
+3. Translate idioms, phrasal verbs, slang, jokes, and cultural references into how a real Vietnamese person would actually say it (e.g. "No way!" -> "Thật luôn hả?" / "Đùa à!", "Piece of cake" -> "Dễ như ăn kẹo", "I'm on the fence" -> "Mình vẫn đang phân vân").
+4. Avoid stiff translationese ("bị/được" overuse, robotic "tôi nghĩ rằng bạn nên...", literal "đó là lý do tại sao").
+5. Keep each line concise, crisp, and effortless to read in 1–2 seconds as a video subtitle.
+
 Return ONLY valid JSON mapping each numeric index (as string key) to its translated string.
 
 Lines:
@@ -697,7 +749,8 @@ ${JSON.stringify(lines)}`;
     try {
       const parsed = await this.callGeminiPartsJson<Record<string, string>>(
         [{ text: prompt }],
-        16000,
+        18000,
+        0.35,
       );
       const translations: Record<number, string> = {};
       for (const line of lines) {
@@ -736,7 +789,10 @@ ${JSON.stringify(lines)}`;
     }
 
     const sourceLanguage = dto.sourceLanguage || 'auto';
-    const cacheKey = `yt:${videoId}:${sourceLanguage}`;
+    const translationStyle: VideoTranslationStyle =
+      dto.translationStyle || 'natural';
+    const preferAi = dto.preferAiTranslation !== false;
+    const cacheKey = `yt:${videoId}:${sourceLanguage}:${translationStyle}:${preferAi ? 'ai' : 'cc'}`;
     const cached = this.videoCache.get(cacheKey);
     if (cached) {
       return cached;
@@ -868,6 +924,7 @@ ${JSON.stringify(lines)}`;
         const aiResult = await this.transcribeYoutubeDirectlyWithGemini(
           videoId,
           sourceLanguage,
+          translationStyle,
         );
         if (aiResult.cues.length > 0) {
           cues = aiResult.cues;
@@ -881,15 +938,18 @@ ${JSON.stringify(lines)}`;
       }
     }
 
-    // Align built-in VI captions or translate first 30 cues if needed
+    // Translate with natural AI localization (preferAi = true by default for Netflix-grade Vietnamese!),
+    // or align YouTube's manual human Vietnamese track when preferAi is false.
     if (cues.length > 0 && subtitleSource === 'youtube_cc') {
-      const viTrack = tracks.find((t) =>
-        (t.languageCode || '').toLowerCase().startsWith('vi'),
+      const manualViTrack = tracks.find(
+        (t) =>
+          (t.languageCode || '').toLowerCase().startsWith('vi') &&
+          t.kind !== 'asr',
       );
       let hasViTranslations = false;
-      if (viTrack) {
+      if (!preferAi && manualViTrack) {
         try {
-          const viRes = await fetch(viTrack.baseUrl);
+          const viRes = await fetch(manualViTrack.baseUrl);
           if (viRes.ok) {
             const viXml = await viRes.text();
             const viCues = this.parseCaptionXml(viXml);
@@ -912,6 +972,8 @@ ${JSON.stringify(lines)}`;
           lines: firstBatch,
           sourceLanguage: detectedLanguage,
           targetLanguage: 'vi',
+          translationStyle,
+          videoTitle: title,
         });
         cues = cues.map((c) =>
           translated.translations[c.index]
@@ -978,6 +1040,8 @@ ${JSON.stringify(lines)}`;
       return this.fetchYoutubeSubtitles({
         url: raw,
         sourceLanguage: dto.sourceLanguage,
+        translationStyle: dto.translationStyle,
+        preferAiTranslation: dto.preferAiTranslation,
       });
     }
 
@@ -1079,6 +1143,7 @@ ${JSON.stringify(lines)}`;
               audioBase64: buf.toString('base64'),
               mimeType: ct,
               sourceLanguage: dto.sourceLanguage || 'auto',
+              translationStyle: dto.translationStyle || 'natural',
               mode: 'full',
             });
             cues = transcribed.cues;

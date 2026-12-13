@@ -39,6 +39,7 @@ import type {
   RoleplayLanguage,
   VideoLineExplanation,
   VideoSubtitleCue,
+  VideoTranslationStyle,
 } from '@/lib/types';
 
 interface VideoLearnViewProps {
@@ -246,6 +247,10 @@ export function VideoLearnView({
   const [sourceLang, setSourceLang] = useState<'auto' | 'en' | 'zh' | 'ja'>(
     'auto',
   );
+  const [translationStyle, setTranslationStyle] =
+    useState<VideoTranslationStyle>('natural');
+  const translationStyleRef = useRef<VideoTranslationStyle>('natural');
+  const liveTabCuesRef = useRef<VideoSubtitleCue[]>([]);
 
   // Active loaded video state
   const [activeMode, setActiveMode] = useState<'youtube' | 'local' | null>(null);
@@ -319,6 +324,14 @@ export function VideoLearnView({
   useEffect(() => {
     loopSentenceRef.current = loopSentence;
   }, [loopSentence]);
+
+  useEffect(() => {
+    translationStyleRef.current = translationStyle;
+  }, [translationStyle]);
+
+  useEffect(() => {
+    liveTabCuesRef.current = liveTabCues;
+  }, [liveTabCues]);
 
   // Cleanup local object URL & live tab capture on unmount
   useEffect(() => {
@@ -639,12 +652,18 @@ export function VideoLearnView({
           if (blob.size < 1500) return;
 
           setLiveTabProcessing(true);
+          const recentCtx = liveTabCuesRef.current
+            .slice(-3)
+            .map((c) => `${c.text} => ${c.translationVi || ''}`)
+            .join('\n');
           void blobToBase64(blob)
             .then((b64) =>
               api.transcribeVideoAudio(token, {
                 audioBase64: b64,
                 mimeType: blob.type || 'audio/webm',
                 sourceLanguage: sourceLang,
+                translationStyle: translationStyleRef.current,
+                previousContext: recentCtx || undefined,
                 offsetSeconds: chunkStartSec,
                 mode: 'chunk',
               }),
@@ -743,15 +762,25 @@ export function VideoLearnView({
       allCues: VideoSubtitleCue[],
       startIdx: number,
       lang: RoleplayLanguage,
+      forceStyle?: VideoTranslationStyle,
     ) => {
+      const styleToUse = forceStyle ?? translationStyleRef.current;
+      const sliceStart = Math.max(0, startIdx);
       const windowSlice = allCues
-        .slice(Math.max(0, startIdx), Math.min(allCues.length, startIdx + 30))
+        .slice(sliceStart, Math.min(allCues.length, sliceStart + 30))
         .filter(
           (c) =>
-            !c.translationVi?.trim() && !translatingIndicesRef.current.has(c.index),
+            Boolean(forceStyle) ||
+            (!c.translationVi?.trim() &&
+              !translatingIndicesRef.current.has(c.index)),
         );
 
       if (windowSlice.length === 0) return;
+
+      const prevCtx = allCues
+        .slice(Math.max(0, sliceStart - 3), sliceStart)
+        .map((c) => `${c.text}${c.translationVi ? ` => ${c.translationVi}` : ''}`)
+        .join('\n');
 
       for (const c of windowSlice) {
         translatingIndicesRef.current.add(c.index);
@@ -762,6 +791,9 @@ export function VideoLearnView({
           lines: windowSlice.map((c) => ({ index: c.index, text: c.text })),
           sourceLanguage: lang,
           targetLanguage: 'vi',
+          translationStyle: styleToUse,
+          videoTitle: videoTitle || undefined,
+          previousContext: prevCtx || undefined,
         });
         if (Object.keys(res.translations).length > 0) {
           setCues((prev) =>
@@ -781,8 +813,18 @@ export function VideoLearnView({
         setTranslatingChunk(false);
       }
     },
-    [token],
+    [token, videoTitle],
   );
+
+  const handleChangeTranslationStyle = (nextStyle: VideoTranslationStyle) => {
+    setTranslationStyle(nextStyle);
+    translationStyleRef.current = nextStyle;
+    if (cues.length > 0) {
+      translatingIndicesRef.current.clear();
+      const baseIdx = activeCueIndex >= 0 ? activeCueIndex : 0;
+      void translateMissingAround(cues, baseIdx, detectedLang, nextStyle);
+    }
+  };
 
   // Trigger progressive translation automatically when playback nears untranslated lines
   useEffect(() => {
@@ -936,6 +978,8 @@ export function VideoLearnView({
       const res = await api.analyzeUniversalVideoUrl(token, {
         url: trimmed,
         sourceLanguage: langOverride ?? sourceLang,
+        translationStyle: translationStyleRef.current,
+        preferAiTranslation: true,
       });
 
       setVideoTitle(res.title);
@@ -1013,6 +1057,7 @@ export function VideoLearnView({
         audioBase64: b64,
         mimeType: localVideoFile.type || 'video/mp4',
         sourceLanguage: sourceLang,
+        translationStyle: translationStyleRef.current,
         mode: 'full',
       });
       setDetectedLang(res.detectedLanguage);
@@ -1577,6 +1622,72 @@ export function VideoLearnView({
             {error}
           </div>
         )}
+
+        {/* Vietnamese Translation Style Picker (Netflix-grade Natural / Casual Vlog / Formal TED) */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-extrabold text-slate-500 mr-1">
+              {locale === 'vi' ? '✨ Văn phong dịch:' : '✨ Translation style:'}
+            </span>
+            {(
+              [
+                {
+                  key: 'natural',
+                  labelVi: '🌿 Tự nhiên như phim',
+                  labelEn: '🌿 Natural Movie',
+                },
+                {
+                  key: 'casual',
+                  labelVi: '😄 Trẻ trung (Vlog/TikTok)',
+                  labelEn: '😄 Casual Vlog',
+                },
+                {
+                  key: 'formal',
+                  labelVi: '💼 Chuẩn mực (TED/Đi làm)',
+                  labelEn: '💼 Formal / TED',
+                },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.key}
+                type="button"
+                onClick={() => handleChangeTranslationStyle(opt.key)}
+                className={`rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                  translationStyle === opt.key
+                    ? 'bg-pink-600 text-white shadow-sm'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {locale === 'vi' ? opt.labelVi : opt.labelEn}
+              </button>
+            ))}
+          </div>
+
+          {cues.length > 0 && (
+            <button
+              type="button"
+              disabled={translatingChunk}
+              onClick={() => {
+                translatingIndicesRef.current.clear();
+                const baseIdx = activeCueIndex >= 0 ? activeCueIndex : 0;
+                void translateMissingAround(
+                  cues,
+                  baseIdx,
+                  detectedLang,
+                  translationStyle,
+                );
+              }}
+              className="inline-flex items-center gap-1 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 px-3 py-1 text-[11px] font-extrabold transition disabled:opacity-50"
+            >
+              {translatingChunk ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <Sparkles className="h-3 w-3" />
+              )}
+              {locale === 'vi' ? 'Dịch mượt lại đoạn này' : 'Re-translate segment'}
+            </button>
+          )}
+        </div>
 
         {/* Quick Preset Videos (when no video loaded yet, or compact chips) */}
         {!activeMode && !externalUrl && sourceMode === 'url' && (

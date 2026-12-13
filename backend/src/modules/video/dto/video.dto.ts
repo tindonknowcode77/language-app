@@ -1,5 +1,6 @@
 import {
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsNumber,
@@ -10,6 +11,8 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 
+export type VideoTranslationStyle = 'natural' | 'casual' | 'formal';
+
 export class FetchYoutubeSubtitlesDto {
   @IsString()
   url: string;
@@ -17,6 +20,14 @@ export class FetchYoutubeSubtitlesDto {
   @IsOptional()
   @IsIn(['auto', 'en', 'zh', 'ja'])
   sourceLanguage?: 'auto' | 'en' | 'zh' | 'ja';
+
+  @IsOptional()
+  @IsIn(['natural', 'casual', 'formal'])
+  translationStyle?: VideoTranslationStyle;
+
+  @IsOptional()
+  @IsBoolean()
+  preferAiTranslation?: boolean;
 }
 
 export class AnalyzeUniversalVideoUrlDto {
@@ -26,6 +37,14 @@ export class AnalyzeUniversalVideoUrlDto {
   @IsOptional()
   @IsIn(['auto', 'en', 'zh', 'ja'])
   sourceLanguage?: 'auto' | 'en' | 'zh' | 'ja';
+
+  @IsOptional()
+  @IsIn(['natural', 'casual', 'formal'])
+  translationStyle?: VideoTranslationStyle;
+
+  @IsOptional()
+  @IsBoolean()
+  preferAiTranslation?: boolean;
 }
 
 export class TranscribeMediaAudioDto {
@@ -39,6 +58,14 @@ export class TranscribeMediaAudioDto {
   @IsOptional()
   @IsIn(['auto', 'en', 'zh', 'ja'])
   sourceLanguage?: 'auto' | 'en' | 'zh' | 'ja';
+
+  @IsOptional()
+  @IsIn(['natural', 'casual', 'formal'])
+  translationStyle?: VideoTranslationStyle;
+
+  @IsOptional()
+  @IsString()
+  previousContext?: string;
 
   @IsOptional()
   @IsNumber()
@@ -72,6 +99,18 @@ export class TranslateSubtitlesDto {
   @IsOptional()
   @IsIn(['vi', 'en'])
   targetLanguage?: 'vi' | 'en';
+
+  @IsOptional()
+  @IsIn(['natural', 'casual', 'formal'])
+  translationStyle?: VideoTranslationStyle;
+
+  @IsOptional()
+  @IsString()
+  videoTitle?: string;
+
+  @IsOptional()
+  @IsString()
+  previousContext?: string;
 }
 
 export class ExplainVideoLineDto {
