@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import * as path from 'path';
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
@@ -73,9 +74,46 @@ async function bootstrap() {
 
   app.useGlobalInterceptors(new TransformInterceptor());
 
+  // Render health-check & root status routes
+  const healthPayload = () => ({
+    status: 'ok',
+    service: 'hungeo-backend',
+    apiPrefix: '/api',
+    wsLivePath: '/ws/live',
+    timestamp: new Date().toISOString(),
+  });
+  expressApp.get('/', (_req: Request, res: Response) => {
+    res.status(200).json(healthPayload());
+  });
+  expressApp.get('/api/health', (_req: Request, res: Response) => {
+    res.status(200).json(healthPayload());
+  });
+
   const port = Number(configService.get<string>('PORT') || 3000);
   await app.listen(port, '0.0.0.0');
-  Logger.log(`Language App API running on port ${port} (/api)`, 'Bootstrap');
+
+  // Attach Gemini Live WebSocket Proxy on the SAME HTTP port (/ws/live) so Render single-port deploy works out of the box!
+  try {
+    const wsProxyPath = path.resolve(__dirname, '..', 'ws-proxy.js');
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const wsProxyMod = require(wsProxyPath) as {
+      attachLiveWsProxy?: (opts: { server: unknown; path: string }) => unknown;
+    };
+    wsProxyMod.attachLiveWsProxy?.({
+      server: app.getHttpServer(),
+      path: '/ws/live',
+    });
+  } catch (err) {
+    Logger.warn(
+      `Could not attach embedded Gemini Live WS proxy: ${err instanceof Error ? err.message : String(err)}`,
+      'Bootstrap',
+    );
+  }
+
+  Logger.log(
+    `Hungeo API running on port ${port} (/api & /ws/live)`,
+    'Bootstrap',
+  );
 }
 
 bootstrap();

@@ -123,7 +123,18 @@ function formatDateTime(iso: string): string {
 }
 
 function getWsProxyUrl(): string {
-  return process.env.NEXT_PUBLIC_WS_PROXY_URL || 'ws://localhost:8080';
+  const explicit = process.env.NEXT_PUBLIC_WS_PROXY_URL?.trim();
+  if (explicit) return explicit;
+
+  const apiUrl =
+    process.env.NEXT_PUBLIC_API_URL?.trim() || 'http://localhost:3000/api';
+  try {
+    const parsed = new URL(apiUrl);
+    const wsProtocol = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${wsProtocol}//${parsed.host}/ws/live`;
+  } catch {
+    return 'ws://localhost:3000/ws/live';
+  }
 }
 
 function downsampleToInt16(

@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "description": "NestJS + MongoDB backend for Language App",
   "private": true,
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "node dist/main.js",
@@ -31,6 +34,7 @@
     "dotenv": "^18.0.10",
     "google-auth-library": "^11.3.4",
     "helmet": "^9.0.0",
+    "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.9.5",
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",
