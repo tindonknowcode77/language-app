@@ -38,23 +38,33 @@ import type {
 
 const DEFAULT_PROD_API_URL = 'https://language-app-qb9g.onrender.com/api';
 
+function normalizeSingleApiUrl(raw: string): string {
+  const cleaned = raw.trim().replace(/\/+$/, '');
+  if (!cleaned) return '';
+  return cleaned.endsWith('/api') ? cleaned : `${cleaned}/api`;
+}
+
 export function getApiBaseUrl(): string {
-  const envUrl = process.env.NEXT_PUBLIC_API_URL?.trim();
+  const rawEnv = process.env.NEXT_PUBLIC_API_URL?.trim() || '';
+  const candidates = rawEnv
+    .split(',')
+    .map((part) => normalizeSingleApiUrl(part))
+    .filter(Boolean);
+
+  const isLocalUrl = (u: string) =>
+    /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(u);
+
   const isBrowserProd =
     typeof window !== 'undefined' &&
     window.location.hostname !== 'localhost' &&
     window.location.hostname !== '127.0.0.1';
 
   if (isBrowserProd) {
-    if (
-      !envUrl ||
-      /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(envUrl)
-    ) {
-      return DEFAULT_PROD_API_URL;
-    }
+    const prodCandidate = candidates.find((u) => !isLocalUrl(u));
+    return prodCandidate || DEFAULT_PROD_API_URL;
   }
 
-  return (envUrl || 'http://localhost:3000/api').replace(/\/+$/, '');
+  return candidates[0] || 'http://localhost:3000/api';
 }
 
 interface ApiEnvelope<T> {
