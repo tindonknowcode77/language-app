@@ -11,8 +11,10 @@ import {
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import {
+  BulkSavePhrasesToSrsDto,
   CompleteDrillDto,
   GenerateCustomScenarioDto,
+  GenerateSessionSummaryDto,
   ReflexEvaluateDto,
   RoleplayTurnDto,
   SaveLiveSessionDto,
@@ -81,6 +83,24 @@ export class RoleplayController {
     @Body() dto: SavePhraseToSrsDto,
   ) {
     return this.roleplayService.savePhraseToSrs(user.userId, dto);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('phrases-to-srs/bulk')
+  savePhrasesToSrsBulk(
+    @CurrentUser() user: { userId: string },
+    @Body() dto: BulkSavePhrasesToSrsDto,
+  ) {
+    return this.roleplayService.savePhrasesToSrsBulk(user.userId, dto);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('session-summary')
+  generateSessionSummary(
+    @CurrentUser() user: { userId: string },
+    @Body() dto: GenerateSessionSummaryDto,
+  ) {
+    return this.roleplayService.generateSessionSummary(user.userId, dto);
   }
 
   @UseGuards(JwtAuthGuard)

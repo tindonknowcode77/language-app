@@ -15,16 +15,20 @@ import {
   MicOff,
   PhoneCall,
   PhoneOff,
-  Radio,
   Save,
   Send,
   Sparkles,
   Trash2,
-  Volume2,
 } from 'lucide-react';
 import { PigCoachMascot, type PigMood } from '@/components/PigCoachMascot';
+import { PostCallSummaryCard } from '@/components/PostCallSummaryCard';
 import { api } from '@/lib/api';
-import type { Locale, SavedLiveSession } from '@/lib/types';
+import type {
+  CallSummaryReport,
+  Locale,
+  SavedLiveSession,
+  SavedLiveSessionMessage,
+} from '@/lib/types';
 
 export type LivePersonaId = 'chill' | 'teasing' | 'excited' | 'strict' | 'roleplay';
 
@@ -92,6 +96,7 @@ interface LiveVoiceRoleplayPanelProps {
   locale: Locale;
   token?: string;
   onXpUpdated?: () => Promise<void> | void;
+  onWordSavedToSrs?: () => Promise<void> | void;
   scenarioContext?: string;
   scenarioTitle?: string;
 }
@@ -195,6 +200,7 @@ export function LiveVoiceRoleplayPanel({
   locale,
   token,
   onXpUpdated,
+  onWordSavedToSrs,
   scenarioContext,
   scenarioTitle,
 }: LiveVoiceRoleplayPanelProps) {
@@ -203,7 +209,7 @@ export function LiveVoiceRoleplayPanel({
   >('disconnected');
   const [activePersona, setActivePersona] = useState<LivePersonaId>('chill');
   const [activeVoiceName, setActiveVoiceName] = useState<string>('Puck');
-  const [activeModel, setActiveModel] = useState<string>('');
+  const [, setActiveModel] = useState<string>('');
   const [isMicMuted, setIsMicMuted] = useState(false);
   const [isAiSpeaking, setIsAiSpeaking] = useState(false);
   const [audioLevel, setAudioLevel] = useState(0);
@@ -223,6 +229,21 @@ export function LiveVoiceRoleplayPanel({
   const [copiedSessionId, setCopiedSessionId] = useState<string | null>(null);
   const [showHistoryDrawer, setShowHistoryDrawer] = useState(false);
   const [showTextBar, setShowTextBar] = useState(false);
+
+  // Post-call AI Summary Report state
+  const [activeSummary, setActiveSummary] = useState<CallSummaryReport | null>(
+    null,
+  );
+  const [summaryTitle, setSummaryTitle] = useState<string | undefined>(undefined);
+  const [loadingSummary, setLoadingSummary] = useState(false);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
+  const [lastSummaryPayload, setLastSummaryPayload] = useState<{
+    sessionId?: string;
+    title?: string;
+    durationSeconds?: number;
+    messages: SavedLiveSessionMessage[];
+  } | null>(null);
+  const summarySectionRef = useRef<HTMLDivElement | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
@@ -286,35 +307,92 @@ export function LiveVoiceRoleplayPanel({
     void loadSavedSessions();
   }, [loadSavedSessions]);
 
-  const handleSaveCurrentConversation = useCallback(
-    async (silentIfEmpty = false) => {
-      if (!token || savingSession) return;
-      const realMessages = transcripts
-        .filter((t) => t.role !== 'system' && t.text.trim().length > 0)
-        .map((t) => ({
-          role: t.role,
-          text: t.text,
-          personaName: t.personaName,
-          voiceName: t.voiceName,
-        }));
+  const collectCurrentRealMessages = useCallback((): SavedLiveSessionMessage[] => {
+    const realMessages: SavedLiveSessionMessage[] = transcripts
+      .filter((t) => t.role !== 'system' && t.text.trim().length > 0)
+      .map((t) => ({
+        role: t.role,
+        text: t.text,
+        personaName: t.personaName,
+        voiceName: t.voiceName,
+      }));
 
-      if (liveUserDraftRef.current.trim()) {
-        realMessages.push({
-          role: 'user',
-          text: liveUserDraftRef.current.trim(),
-          personaName: undefined,
-          voiceName: undefined,
+    if (liveUserDraftRef.current.trim()) {
+      realMessages.push({
+        role: 'user',
+        text: liveUserDraftRef.current.trim(),
+        personaName: undefined,
+        voiceName: undefined,
+      });
+    }
+    if (liveAiDraftRef.current.trim()) {
+      const meta = LIVE_PERSONAS.find((p) => p.id === activePersonaRef.current);
+      realMessages.push({
+        role: 'ai',
+        text: liveAiDraftRef.current.trim(),
+        personaName: meta?.name,
+        voiceName: meta?.voiceName,
+      });
+    }
+    return realMessages;
+  }, [transcripts]);
+
+  const requestSummary = useCallback(
+    async (payload: {
+      sessionId?: string;
+      title?: string;
+      durationSeconds?: number;
+      messages: SavedLiveSessionMessage[];
+    }) => {
+      if (!token || payload.messages.length === 0) return;
+      setLastSummaryPayload(payload);
+      setSummaryTitle(payload.title);
+      setSummaryError(null);
+      setActiveSummary(null);
+      setLoadingSummary(true);
+
+      setTimeout(() => {
+        summarySectionRef.current?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'nearest',
         });
-      }
-      if (liveAiDraftRef.current.trim()) {
-        const meta = LIVE_PERSONAS.find((p) => p.id === activePersonaRef.current);
-        realMessages.push({
-          role: 'ai',
-          text: liveAiDraftRef.current.trim(),
-          personaName: meta?.name,
-          voiceName: meta?.voiceName,
+      }, 60);
+
+      try {
+        const res = await api.generateSessionSummary(token, {
+          sessionId: payload.sessionId,
+          scenarioTitle: payload.title || scenarioTitle || undefined,
+          feedbackLanguage: locale,
+          durationSeconds: payload.durationSeconds,
+          messages: payload.messages,
         });
+        setActiveSummary(res.summary);
+        if (payload.sessionId) {
+          setSavedSessions((prev) =>
+            prev.map((s) =>
+              s._id === payload.sessionId ? { ...s, summary: res.summary } : s,
+            ),
+          );
+        }
+      } catch (err) {
+        setSummaryError(
+          err instanceof Error
+            ? err.message
+            : locale === 'vi'
+              ? 'Không tạo được phiếu tổng kết AI.'
+              : 'Failed to generate post-call summary.',
+        );
+      } finally {
+        setLoadingSummary(false);
       }
+    },
+    [locale, scenarioTitle, token],
+  );
+
+  const handleSaveCurrentConversation = useCallback(
+    async (silentIfEmpty = false): Promise<SavedLiveSession | null> => {
+      if (!token || savingSession) return null;
+      const realMessages = collectCurrentRealMessages();
 
       if (realMessages.length === 0) {
         if (!silentIfEmpty) {
@@ -324,11 +402,11 @@ export function LiveVoiceRoleplayPanel({
               : 'No conversation messages to save yet.',
           );
         }
-        return;
+        return null;
       }
 
       if (silentIfEmpty && realMessages.length <= lastSavedCountRef.current) {
-        return;
+        return null;
       }
 
       setSavingSession(true);
@@ -363,6 +441,7 @@ export function LiveVoiceRoleplayPanel({
         if (res.xpEarned > 0 && onXpUpdated) {
           void onXpUpdated();
         }
+        return res.session;
       } catch (err) {
         setError(
           err instanceof Error
@@ -371,18 +450,19 @@ export function LiveVoiceRoleplayPanel({
               ? 'Không lưu được đoạn hội thoại.'
               : 'Failed to save conversation.',
         );
+        return null;
       } finally {
         setSavingSession(false);
       }
     },
     [
+      collectCurrentRealMessages,
       locale,
       onXpUpdated,
       savingSession,
       scenarioTitle,
       showSaveToast,
       token,
-      transcripts,
     ],
   );
 
@@ -559,9 +639,63 @@ export function LiveVoiceRoleplayPanel({
   }, [stopAllPlayback, stopMicHardware]);
 
   const handleHangUpAndSave = useCallback(() => {
+    const messagesSnapshot = collectCurrentRealMessages();
+    const durationSeconds = callStartedAtRef.current
+      ? Math.max(1, Math.round((Date.now() - callStartedAtRef.current) / 1000))
+      : 0;
     disconnectCall();
-    void handleSaveCurrentConversation(true);
-  }, [disconnectCall, handleSaveCurrentConversation]);
+
+    if (!token || messagesSnapshot.length === 0) return;
+
+    void (async () => {
+      const saved = await handleSaveCurrentConversation(true);
+      await requestSummary({
+        sessionId: saved?._id,
+        title: saved?.title || scenarioTitle || undefined,
+        durationSeconds,
+        messages: messagesSnapshot,
+      });
+    })();
+  }, [
+    collectCurrentRealMessages,
+    disconnectCall,
+    handleSaveCurrentConversation,
+    requestSummary,
+    scenarioTitle,
+    token,
+  ]);
+
+  const handleOpenSavedSessionSummary = useCallback(
+    (s: SavedLiveSession) => {
+      if (s.summary) {
+        setSummaryError(null);
+        setLoadingSummary(false);
+        setSummaryTitle(s.title);
+        setActiveSummary(s.summary);
+        setLastSummaryPayload({
+          sessionId: s._id,
+          title: s.title,
+          durationSeconds: s.durationSeconds,
+          messages: s.messages,
+        });
+        setTimeout(() => {
+          summarySectionRef.current?.scrollIntoView({
+            behavior: 'smooth',
+            block: 'nearest',
+          });
+        }, 60);
+        return;
+      }
+
+      void requestSummary({
+        sessionId: s._id,
+        title: s.title,
+        durationSeconds: s.durationSeconds,
+        messages: s.messages,
+      });
+    },
+    [requestSummary],
+  );
 
   useEffect(() => {
     return () => {
@@ -670,6 +804,9 @@ export function LiveVoiceRoleplayPanel({
   const startLiveCall = async () => {
     if (status !== 'disconnected') return;
     setError(null);
+    setActiveSummary(null);
+    setSummaryError(null);
+    setLoadingSummary(false);
     setStatus('connecting');
     callStartedAtRef.current = Date.now();
     lastSavedCountRef.current = 0;
@@ -1162,19 +1299,50 @@ export function LiveVoiceRoleplayPanel({
               </button>
 
               {token && realMessageCount > 0 && (
-                <button
-                  type="button"
-                  disabled={savingSession}
-                  onClick={() => void handleSaveCurrentConversation(false)}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-white/80 backdrop-blur-md border border-slate-200 hover:bg-white text-indigo-700 px-4 py-3 text-xs font-bold shadow-md transition"
-                >
-                  {savingSession ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Save className="h-4 w-4" />
-                  )}
-                  {locale === 'vi' ? 'Lưu' : 'Save'}
-                </button>
+                <>
+                  <button
+                    type="button"
+                    disabled={loadingSummary}
+                    onClick={() => {
+                      const msgs = collectCurrentRealMessages();
+                      const durationSeconds = callStartedAtRef.current
+                        ? Math.max(
+                            1,
+                            Math.round(
+                              (Date.now() - callStartedAtRef.current) / 1000,
+                            ),
+                          )
+                        : 0;
+                      void requestSummary({
+                        title: scenarioTitle || undefined,
+                        durationSeconds,
+                        messages: msgs,
+                      });
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-pink-600 to-indigo-600 hover:from-pink-700 hover:to-indigo-700 text-white px-4 py-3 text-xs font-bold shadow-md transition disabled:opacity-50"
+                  >
+                    {loadingSummary ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-4 w-4" />
+                    )}
+                    {locale === 'vi' ? 'Phiếu tổng kết' : 'Summary'}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={savingSession}
+                    onClick={() => void handleSaveCurrentConversation(false)}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-white/80 backdrop-blur-md border border-slate-200 hover:bg-white text-indigo-700 px-4 py-3 text-xs font-bold shadow-md transition"
+                  >
+                    {savingSession ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Save className="h-4 w-4" />
+                    )}
+                    {locale === 'vi' ? 'Lưu' : 'Save'}
+                  </button>
+                </>
               )}
             </div>
           ) : (
@@ -1324,6 +1492,31 @@ export function LiveVoiceRoleplayPanel({
             )}
           </div>
         </div>
+
+        {/* Post-Call Learning Summary Report (appears right after ending a call or inspecting saved history) */}
+        {(loadingSummary || activeSummary || summaryError) && (
+          <div ref={summarySectionRef} className="w-full flex justify-center px-2 pt-2">
+            <PostCallSummaryCard
+              locale={locale}
+              token={token}
+              summary={activeSummary}
+              loading={loadingSummary}
+              error={summaryError}
+              sessionTitle={summaryTitle}
+              onClose={() => {
+                setActiveSummary(null);
+                setSummaryError(null);
+                setLoadingSummary(false);
+              }}
+              onRetry={
+                lastSummaryPayload
+                  ? () => void requestSummary(lastSummaryPayload)
+                  : undefined
+              }
+              onWordSavedToSrs={onWordSavedToSrs}
+            />
+          </div>
+        )}
       </div>
 
       {/* Collapsible Floating Saved History Drawer (unobtrusive, no heavy box!) */}
@@ -1388,6 +1581,11 @@ export function LiveVoiceRoleplayPanel({
                               {locale === 'vi' ? 'câu sửa' : 'fixes'}
                             </span>
                           )}
+                          {s.summary && (
+                            <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+                              🎯 {s.summary.overallScore}/100
+                            </span>
+                          )}
                         </div>
                         <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
                           <span className="inline-flex items-center gap-1">
@@ -1405,6 +1603,29 @@ export function LiveVoiceRoleplayPanel({
                       </button>
 
                       <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenSavedSessionSummary(s)}
+                          title={
+                            s.summary
+                              ? locale === 'vi'
+                                ? 'Xem phiếu tổng kết AI'
+                                : 'View AI summary'
+                              : locale === 'vi'
+                                ? 'Tạo phiếu tổng kết AI'
+                                : 'Generate AI summary'
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg bg-pink-50 border border-pink-200 px-2.5 py-1.5 text-[11px] font-bold text-pink-700 hover:bg-pink-100"
+                        >
+                          <Sparkles className="h-3.5 w-3.5" />
+                          {s.summary
+                            ? locale === 'vi'
+                              ? 'Tổng kết'
+                              : 'Report'
+                            : locale === 'vi'
+                              ? 'Tạo tổng kết'
+                              : 'Summarize'}
+                        </button>
                         <button
                           type="button"
                           onClick={() => void handleCopySession(s)}

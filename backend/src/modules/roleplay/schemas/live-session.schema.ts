@@ -10,6 +10,35 @@ export interface LiveSessionMessage {
   voiceName?: string;
 }
 
+export interface CallSummaryMistake {
+  userSaid: string;
+  betterWay: string;
+  phonetic?: string;
+  reasonVi: string;
+  category: 'pronunciation' | 'grammar' | 'word_choice' | 'naturalness';
+}
+
+export interface CallSummaryTakeaway {
+  phrase: string;
+  phonetic?: string;
+  translationVi: string;
+  realLifeUsageVi: string;
+}
+
+export interface CallSummaryReport {
+  headline: string;
+  detectedLanguage: 'en' | 'zh' | 'ja' | 'mixed';
+  overallScore: number;
+  fluencyScore: number;
+  naturalnessScore: number;
+  userTurnsCount: number;
+  strengths: string[];
+  mistakes: CallSummaryMistake[];
+  takeaways: CallSummaryTakeaway[];
+  nextChallengeVi: string;
+  generatedAt: string;
+}
+
 @Schema({ collection: 'porky_live_sessions', timestamps: true })
 export class LiveSession {
   @Prop({ type: Types.ObjectId, required: true, index: true })
@@ -45,6 +74,9 @@ export class LiveSession {
 
   @Prop({ type: [String], default: [] })
   fixes: string[];
+
+  @Prop({ type: Object, default: null })
+  summary?: CallSummaryReport | null;
 }
 
 export const LiveSessionSchema = SchemaFactory.createForClass(LiveSession);

@@ -1,6 +1,7 @@
 import type {
   AuthSession,
   AuthUser,
+  CallSummaryReport,
   CefrLevel,
   CompleteDrillResponse,
   Course,
@@ -670,6 +671,47 @@ export const api = {
   ): Promise<{ vocab: unknown; card: unknown }> {
     return request<{ vocab: unknown; card: unknown }>(
       '/roleplay/phrase-to-srs',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+      token,
+    );
+  },
+
+  saveRoleplayPhrasesToSrsBulk(
+    token: string,
+    items: Array<{
+      phrase: string;
+      phonetic?: string;
+      translationVi: string;
+      usageNoteVi?: string;
+      scenarioId?: string;
+    }>,
+  ): Promise<{ savedCount: number; phrases: string[] }> {
+    return request<{ savedCount: number; phrases: string[] }>(
+      '/roleplay/phrases-to-srs/bulk',
+      {
+        method: 'POST',
+        body: JSON.stringify({ items }),
+      },
+      token,
+    );
+  },
+
+  generateSessionSummary(
+    token: string,
+    body: {
+      sessionId?: string;
+      scenarioTitle?: string;
+      language?: 'en' | 'zh' | 'ja';
+      feedbackLanguage?: 'vi' | 'en';
+      durationSeconds?: number;
+      messages: SavedLiveSessionMessage[];
+    },
+  ): Promise<{ summary: CallSummaryReport; sessionId?: string }> {
+    return request<{ summary: CallSummaryReport; sessionId?: string }>(
+      '/roleplay/session-summary',
       {
         method: 'POST',
         body: JSON.stringify(body),

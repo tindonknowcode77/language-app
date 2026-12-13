@@ -28,9 +28,11 @@ import {
 } from 'lucide-react';
 import { LiveVoiceRoleplayPanel } from '@/components/LiveVoiceRoleplayPanel';
 import { PigCoachMascot, type PigMood } from '@/components/PigCoachMascot';
+import { PostCallSummaryCard } from '@/components/PostCallSummaryCard';
 import { api } from '@/lib/api';
 import type {
   AiVoiceMood,
+  CallSummaryReport,
   Locale,
   ReflexEvaluateResponse,
   RoleplayCategory,
@@ -363,6 +365,12 @@ export function RoleplayStudioView({
   const [roleplayInput, setRoleplayInput] = useState('');
   const [sendingTurn, setSendingTurn] = useState(false);
   const [roleplayError, setRoleplayError] = useState<string | null>(null);
+  const [roleplaySummary, setRoleplaySummary] =
+    useState<CallSummaryReport | null>(null);
+  const [loadingRoleplaySummary, setLoadingRoleplaySummary] = useState(false);
+  const [roleplaySummaryError, setRoleplaySummaryError] = useState<
+    string | null
+  >(null);
   const [showTranslations, setShowTranslations] = useState(true);
   const [autoSpeakAi, setAutoSpeakAi] = useState(true);
   const [personality, setPersonality] = useState<RoleplayPersonality>('teasing');
@@ -673,6 +681,9 @@ export function RoleplayStudioView({
       setRoleplayBonusClaimed(false);
       setRoleplayInput('');
       setRoleplayError(null);
+      setRoleplaySummary(null);
+      setRoleplaySummaryError(null);
+      setLoadingRoleplaySummary(false);
 
       // Reset phrasebook & drills
       setSavedPhrases({});
@@ -838,6 +849,42 @@ export function RoleplayStudioView({
       void onXpUpdated();
     } catch {
       // Ignore error
+    }
+  };
+
+  const handleGenerateRoleplaySummary = async () => {
+    if (!activeScenario || loadingRoleplaySummary) return;
+    const validMsgs = messages
+      .filter((m) => m.text.trim().length > 0)
+      .map((m) => ({
+        role: m.role,
+        text: m.text,
+        personaName: m.role === 'ai' ? activeScenario.aiPersona.name : undefined,
+      }));
+    if (validMsgs.length < 2) return;
+
+    setLoadingRoleplaySummary(true);
+    setRoleplaySummaryError(null);
+    setRoleplaySummary(null);
+    try {
+      const res = await api.generateSessionSummary(token, {
+        scenarioTitle:
+          locale === 'vi' ? activeScenario.titleVi : activeScenario.titleEn,
+        language: activeScenario.language,
+        feedbackLanguage: locale,
+        messages: validMsgs,
+      });
+      setRoleplaySummary(res.summary);
+    } catch (err) {
+      setRoleplaySummaryError(
+        err instanceof Error
+          ? err.message
+          : locale === 'vi'
+            ? 'Không tạo được phiếu tổng kết AI.'
+            : 'Failed to generate AI summary.',
+      );
+    } finally {
+      setLoadingRoleplaySummary(false);
     }
   };
 
@@ -1681,11 +1728,52 @@ export function RoleplayStudioView({
                     : 'Goal completed (+30 XP)!'}
                 </p>
               )}
+              {messages.some((m) => m.role === 'user') && (
+                <button
+                  type="button"
+                  disabled={loadingRoleplaySummary}
+                  onClick={() => void handleGenerateRoleplaySummary()}
+                  className="w-full rounded-lg bg-gradient-to-r from-pink-600 to-indigo-600 hover:from-pink-700 hover:to-indigo-700 px-3 py-1.5 text-xs font-bold text-white transition flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
+                  {loadingRoleplaySummary ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" />
+                  )}
+                  {locale === 'vi'
+                    ? 'Xem phiếu tổng kết & lưu SRS'
+                    : 'View Learning Summary & SRS'}
+                </button>
+              )}
             </div>
           )}
         </div>
         )}
       </div>
+
+      {/* Roleplay Post-Session Summary Card */}
+      {studioTab === 'roleplay' &&
+        (loadingRoleplaySummary || roleplaySummary || roleplaySummaryError) && (
+          <div className="flex justify-center">
+            <PostCallSummaryCard
+              locale={locale}
+              token={token}
+              summary={roleplaySummary}
+              loading={loadingRoleplaySummary}
+              error={roleplaySummaryError}
+              sessionTitle={
+                locale === 'vi' ? activeScenario.titleVi : activeScenario.titleEn
+              }
+              onClose={() => {
+                setRoleplaySummary(null);
+                setRoleplaySummaryError(null);
+                setLoadingRoleplaySummary(false);
+              }}
+              onRetry={() => void handleGenerateRoleplaySummary()}
+              onWordSavedToSrs={onWordSavedToSrs}
+            />
+          </div>
+        )}
 
       {/* =================================================
           TAB LIVE: REAL-TIME 2-WAY GEMINI LIVE VOICE CALL
@@ -1695,6 +1783,7 @@ export function RoleplayStudioView({
           locale={locale}
           token={token}
           onXpUpdated={onXpUpdated}
+          onWordSavedToSrs={onWordSavedToSrs}
           scenarioTitle={
             locale === 'vi' ? activeScenario.titleVi : activeScenario.titleEn
           }

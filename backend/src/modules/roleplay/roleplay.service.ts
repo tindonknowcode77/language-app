@@ -12,14 +12,19 @@ import { Vocab, VocabDocument } from '../curriculum/schemas/vocab.schema';
 import { SrsService } from '../srs/srs.service';
 import { UsersService } from '../users/users.service';
 import {
+  BulkSavePhrasesToSrsDto,
   CompleteDrillDto,
   GenerateCustomScenarioDto,
+  GenerateSessionSummaryDto,
   ReflexEvaluateDto,
   RoleplayTurnDto,
   SaveLiveSessionDto,
   SavePhraseToSrsDto,
 } from './dto/roleplay.dto';
 import {
+  CallSummaryMistake,
+  CallSummaryReport,
+  CallSummaryTakeaway,
   LiveSession,
   LiveSessionDocument,
 } from './schemas/live-session.schema';
@@ -569,6 +574,287 @@ export class RoleplayService {
 
     const card = await this.srsService.enrollCard(userId, String(vocab._id));
     return { vocab, card };
+  }
+
+  async savePhrasesToSrsBulk(userId: string, dto: BulkSavePhrasesToSrsDto) {
+    const items = (dto.items ?? []).slice(0, 20);
+    const seen = new Set<string>();
+    const savedPhrases: string[] = [];
+
+    for (const item of items) {
+      const phrase = (item.phrase || '').trim();
+      if (!phrase) continue;
+      const key = phrase.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+
+      await this.savePhraseToSrs(userId, {
+        phrase,
+        phonetic: item.phonetic,
+        translationVi: item.translationVi?.trim() || phrase,
+        usageNoteVi: item.usageNoteVi,
+        scenarioId: item.scenarioId || 'post-call-summary',
+      });
+      savedPhrases.push(phrase);
+    }
+
+    return {
+      savedCount: savedPhrases.length,
+      phrases: savedPhrases,
+    };
+  }
+
+  async generateSessionSummary(
+    userId: string,
+    dto: GenerateSessionSummaryDto,
+  ): Promise<{ summary: CallSummaryReport; sessionId?: string }> {
+    const cleanMessages = (dto.messages ?? [])
+      .map((m) => ({
+        role: m.role,
+        text: (m.text || '').replace(/<noise>/gi, '').trim(),
+        personaName: m.personaName?.trim(),
+      }))
+      .filter((m) => m.text.length > 0 && m.role !== 'system');
+
+    if (cleanMessages.length === 0) {
+      throw new BadRequestException(
+        'Không có nội dung hội thoại để tạo phiếu tổng kết.',
+      );
+    }
+
+    const userMessages = cleanMessages.filter((m) => m.role === 'user');
+    const userTurnsCount = userMessages.length;
+
+    const extractedFixes: string[] = [];
+    for (const m of cleanMessages) {
+      if (m.role === 'ai') {
+        const matches = m.text.matchAll(/\[FIX:\s*([^\]]+)\]/gi);
+        for (const match of matches) {
+          const val = match[1]?.trim();
+          if (val && !extractedFixes.includes(val)) {
+            extractedFixes.push(val);
+          }
+        }
+      }
+    }
+
+    const transcriptBlock = cleanMessages
+      .slice(-30)
+      .map(
+        (m, idx) =>
+          `${idx + 1}. ${m.role === 'user' ? 'LEARNER' : `AI (${m.personaName || 'Heo'})`}: ${m.text}`,
+      )
+      .join('\n');
+
+    const feedbackLang = dto.feedbackLanguage === 'en' ? 'English' : 'Vietnamese';
+    const langHint = dto.language ? langDisplayName(dto.language) : 'auto-detect (English, Chinese, or Japanese)';
+    const durationMin =
+      dto.durationSeconds && dto.durationSeconds > 0
+        ? `${Math.max(1, Math.round(dto.durationSeconds / 60))} minute(s)`
+        : 'brief session';
+
+    const prompt = `You are an expert, encouraging language coach for Vietnamese learners on Hungeo.
+Analyze the following real speaking practice transcript between a LEARNER and AI coach "Heo" and create a practical, concrete Post-Call Learning Summary Report so the learner immediately sees WHAT THEY LEARNED and WHAT PHRASES THEY CAN USE IN REAL LIFE.
+
+Context:
+- Target language: ${langHint}
+- Topic/Scenario: ${dto.scenarioTitle || 'Free real-life conversation with Heo'}
+- Duration: ${durationMin}
+- Inline [FIX: ...] corrections spotted during the call: ${extractedFixes.length > 0 ? extractedFixes.join(' | ') : 'None'}
+- Explanation language: ${feedbackLang} (keep tone warm, clear, practical, zero fluff).
+
+Transcript:
+${transcriptBlock}
+
+Return ONLY valid JSON matching this exact shape:
+{
+  "headline": "Short motivating 1-sentence headline in ${feedbackLang} summarizing what the learner just accomplished",
+  "detectedLanguage": "en" | "zh" | "ja" | "mixed",
+  "overallScore": 0-100,
+  "fluencyScore": 0-100,
+  "naturalnessScore": 0-100,
+  "strengths": [
+    "2-3 concrete, specific strengths observed from the learner's real turns (in ${feedbackLang})"
+  ],
+  "mistakes": [
+    {
+      "userSaid": "Exact phrase/sentence the learner said that had a mistake or sounded unnatural (or 'N/A' only if zero errors)",
+      "betterWay": "Natural, native-like corrected phrase in the target language",
+      "phonetic": "IPA (for English), Pinyin (for Chinese), or Romaji/Hiragana (for Japanese)",
+      "reasonVi": "1 short, crystal-clear explanation in ${feedbackLang} of why the native way sounds better",
+      "category": "pronunciation" | "grammar" | "word_choice" | "naturalness"
+    }
+  ],
+  "takeaways": [
+    {
+      "phrase": "High-value real-life target-language phrase from or directly relevant to this conversation",
+      "phonetic": "IPA / Pinyin / Romaji",
+      "translationVi": "Natural Vietnamese meaning",
+      "realLifeUsageVi": "1 short practical tip in ${feedbackLang} explaining exactly when to use this phrase in real life"
+    }
+  ],
+  "nextChallengeVi": "1 specific, actionable mini-goal for the learner's next speaking session (in ${feedbackLang})"
+}
+
+Important rules:
+1. Extract 1 to 4 concrete items in "mistakes" if the learner made real mistakes or sounded textbook/translated from Vietnamese. Include any [FIX: ...] corrections from the transcript! If the learner spoke completely cleanly with zero mistakes, return an empty array [] for "mistakes" rather than inventing fake errors.
+2. ALWAYS include 3 to 5 high-value, immediately usable real-life phrases in "takeaways" in the target language (NOT Vietnamese!). Make sure every takeaway has phonetic + translationVi + realLifeUsageVi so it can be saved straight into SRS flashcards.
+3. Keep scores fair, honest, and encouraging (typically 65-95 based on actual turns).`;
+
+    let report: CallSummaryReport;
+    try {
+      const parsed = await this.callGeminiJson<Partial<CallSummaryReport>>([
+        { text: prompt },
+      ]);
+
+      const validCategories = new Set([
+        'pronunciation',
+        'grammar',
+        'word_choice',
+        'naturalness',
+      ]);
+
+      const mistakes: CallSummaryMistake[] = Array.isArray(parsed.mistakes)
+        ? parsed.mistakes
+            .filter(
+              (m) =>
+                m &&
+                typeof m.betterWay === 'string' &&
+                m.betterWay.trim().length > 0,
+            )
+            .slice(0, 5)
+            .map((m) => ({
+              userSaid: (m.userSaid || '').trim(),
+              betterWay: m.betterWay.trim(),
+              phonetic: (m.phonetic || '').trim(),
+              reasonVi: (m.reasonVi || '').trim(),
+              category: validCategories.has(String(m.category))
+                ? (m.category as CallSummaryMistake['category'])
+                : 'naturalness',
+            }))
+        : [];
+
+      const takeaways: CallSummaryTakeaway[] = Array.isArray(parsed.takeaways)
+        ? parsed.takeaways
+            .filter(
+              (t) =>
+                t &&
+                typeof t.phrase === 'string' &&
+                t.phrase.trim().length > 0,
+            )
+            .slice(0, 6)
+            .map((t) => ({
+              phrase: t.phrase.trim(),
+              phonetic: (t.phonetic || '').trim(),
+              translationVi: (t.translationVi || '').trim(),
+              realLifeUsageVi: (t.realLifeUsageVi || '').trim(),
+            }))
+        : [];
+
+      const detected =
+        parsed.detectedLanguage === 'en' ||
+        parsed.detectedLanguage === 'zh' ||
+        parsed.detectedLanguage === 'ja' ||
+        parsed.detectedLanguage === 'mixed'
+          ? parsed.detectedLanguage
+          : dto.language || 'en';
+
+      report = {
+        headline:
+          (parsed.headline || '').trim() ||
+          (dto.feedbackLanguage === 'en'
+            ? 'Great speaking session with Heo!'
+            : 'Bạn vừa hoàn thành một buổi luyện nói thực tế cùng Heo!'),
+        detectedLanguage: detected,
+        overallScore: clampScore(parsed.overallScore, 82),
+        fluencyScore: clampScore(parsed.fluencyScore, 80),
+        naturalnessScore: clampScore(parsed.naturalnessScore, 80),
+        userTurnsCount,
+        strengths: Array.isArray(parsed.strengths)
+          ? parsed.strengths
+              .map((s) => String(s || '').trim())
+              .filter(Boolean)
+              .slice(0, 4)
+          : [],
+        mistakes,
+        takeaways,
+        nextChallengeVi:
+          (parsed.nextChallengeVi || '').trim() ||
+          (dto.feedbackLanguage === 'en'
+            ? 'Next time, try expanding each answer with one extra detail or reason.'
+            : 'Lần tới hãy thử trả lời dài hơn 1 câu bằng cách thêm lý do hoặc ví dụ đời thực nhé!'),
+        generatedAt: new Date().toISOString(),
+      };
+    } catch (err) {
+      this.logger.warn(
+        `Gemini session summary failed, using fallback summary: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      report = {
+        headline:
+          dto.feedbackLanguage === 'en'
+            ? `Completed ${userTurnsCount} speaking turn(s) with Heo!`
+            : `Bạn đã hoàn thành ${userTurnsCount} lượt giao tiếp thực tế cùng Heo!`,
+        detectedLanguage: dto.language || 'en',
+        overallScore: 80,
+        fluencyScore: 80,
+        naturalnessScore: 78,
+        userTurnsCount,
+        strengths: [
+          dto.feedbackLanguage === 'en'
+            ? `Actively spoke ${userTurnsCount} turn(s) in real conversation.`
+            : `Bạn đã chủ động phản xạ ${userTurnsCount} lượt nói trực tiếp cùng Heo.`,
+        ],
+        mistakes: extractedFixes.slice(0, 5).map((fix) => ({
+          userSaid: '',
+          betterWay: fix,
+          phonetic: '',
+          reasonVi:
+            dto.feedbackLanguage === 'en'
+              ? 'Correction suggested by Heo during the conversation.'
+              : 'Cách diễn đạt chuẩn hơn được Heo góp ý trong lúc gọi.',
+          category: 'naturalness',
+        })),
+        takeaways: extractedFixes.slice(0, 5).map((fix) => ({
+          phrase: fix,
+          phonetic: '',
+          translationVi:
+            dto.feedbackLanguage === 'en'
+              ? 'Natural expression from your call'
+              : 'Mẫu câu chuẩn rút ra từ buổi nói chuyện',
+          realLifeUsageVi:
+            dto.feedbackLanguage === 'en'
+              ? 'Practice saying this aloud in similar everyday situations.'
+              : 'Luyện đọc to mẫu câu này để phản xạ nhanh trong giao tiếp hằng ngày.',
+        })),
+        nextChallengeVi:
+          dto.feedbackLanguage === 'en'
+            ? 'Save these expressions to SRS and try using them again tomorrow.'
+            : 'Hãy lưu các câu trên vào SRS và thử dùng lại chúng trong cuộc gọi ngày mai nhé!',
+        generatedAt: new Date().toISOString(),
+      };
+    }
+
+    let persistedSessionId: string | undefined;
+    if (dto.sessionId && Types.ObjectId.isValid(dto.sessionId)) {
+      const updated = await this.liveSessionModel
+        .findOneAndUpdate(
+          {
+            _id: new Types.ObjectId(dto.sessionId),
+            userId: new Types.ObjectId(userId),
+          },
+          { $set: { summary: report } },
+          { new: true },
+        )
+        .exec();
+      if (updated) {
+        persistedSessionId = String(updated._id);
+      }
+    }
+
+    return {
+      summary: report,
+      sessionId: persistedSessionId,
+    };
   }
 
   async completeDrill(userId: string, dto: CompleteDrillDto) {

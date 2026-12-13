@@ -193,3 +193,38 @@ export class SaveLiveSessionDto {
   @Type(() => LiveSessionMessageDto)
   messages: LiveSessionMessageDto[];
 }
+
+export class GenerateSessionSummaryDto {
+  @IsOptional()
+  @IsString()
+  sessionId?: string;
+
+  @IsOptional()
+  @IsString()
+  scenarioTitle?: string;
+
+  @IsOptional()
+  @IsIn(['en', 'zh', 'ja'])
+  language?: 'en' | 'zh' | 'ja';
+
+  @IsOptional()
+  @IsIn(['vi', 'en'])
+  feedbackLanguage?: 'vi' | 'en';
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  durationSeconds?: number;
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => LiveSessionMessageDto)
+  messages: LiveSessionMessageDto[];
+}
+
+export class BulkSavePhrasesToSrsDto {
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => SavePhraseToSrsDto)
+  items: SavePhraseToSrsDto[];
+}

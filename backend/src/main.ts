@@ -14,8 +14,15 @@ async function bootstrap() {
   app.use(urlencoded({ extended: true, limit: '15mb' }));
   app.setGlobalPrefix('api');
 
+  const rawCorsOrigin =
+    configService.get<string>('CORS_ORIGIN') || 'http://localhost:3001';
+  const corsOrigins = rawCorsOrigin
+    .split(',')
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+
   app.enableCors({
-    origin: configService.getOrThrow<string>('CORS_ORIGIN'),
+    origin: corsOrigins.length === 1 ? corsOrigins[0] : corsOrigins,
     credentials: true,
   });
 
@@ -30,8 +37,8 @@ async function bootstrap() {
 
   app.useGlobalInterceptors(new TransformInterceptor());
 
-  const port = Number(configService.getOrThrow<string>('PORT'));
-  await app.listen(port);
+  const port = Number(configService.get<string>('PORT') || 3000);
+  await app.listen(port, '0.0.0.0');
   Logger.log(`Language App API running on port ${port} (/api)`, 'Bootstrap');
 }
 

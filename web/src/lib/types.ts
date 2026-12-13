@@ -357,6 +357,35 @@ export interface SavedLiveSessionMessage {
   voiceName?: string;
 }
 
+export interface CallSummaryMistake {
+  userSaid: string;
+  betterWay: string;
+  phonetic?: string;
+  reasonVi: string;
+  category: 'pronunciation' | 'grammar' | 'word_choice' | 'naturalness';
+}
+
+export interface CallSummaryTakeaway {
+  phrase: string;
+  phonetic?: string;
+  translationVi: string;
+  realLifeUsageVi: string;
+}
+
+export interface CallSummaryReport {
+  headline: string;
+  detectedLanguage: 'en' | 'zh' | 'ja' | 'mixed';
+  overallScore: number;
+  fluencyScore: number;
+  naturalnessScore: number;
+  userTurnsCount: number;
+  strengths: string[];
+  mistakes: CallSummaryMistake[];
+  takeaways: CallSummaryTakeaway[];
+  nextChallengeVi: string;
+  generatedAt: string;
+}
+
 export interface SavedLiveSession {
   _id: string;
   title: string;
@@ -366,5 +395,6 @@ export interface SavedLiveSession {
   durationSeconds: number;
   messages: SavedLiveSessionMessage[];
   fixes: string[];
+  summary?: CallSummaryReport | null;
   createdAt: string;
 }

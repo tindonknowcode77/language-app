@@ -456,6 +456,7 @@ export function AppShell() {
                   locale={locale}
                   token={session.accessToken}
                   onXpUpdated={handleRefreshSummary}
+                  onWordSavedToSrs={handleRefreshCards}
                 />
               )}
               {tab === 'roleplay' && (
