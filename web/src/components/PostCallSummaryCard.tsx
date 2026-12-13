@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { ClickableText } from '@/components/WordLookupProvider';
 import type {
   CallSummaryMistake,
   CallSummaryReport,
@@ -520,7 +521,17 @@ export function PostCallSummaryCard({
 
                     <div>
                       <p className="text-sm font-extrabold text-emerald-800">
-                        ✅ {m.betterWay}
+                        ✅{' '}
+                        <ClickableText
+                          text={m.betterWay}
+                          language={
+                            summary.detectedLanguage === 'mixed'
+                              ? undefined
+                              : summary.detectedLanguage
+                          }
+                          contextSentence={m.betterWay}
+                          wordClassName="hover:bg-emerald-100 hover:text-emerald-950"
+                        />
                       </p>
                       {m.phonetic && (
                         <p className="text-xs font-mono text-slate-500 mt-0.5">
@@ -563,7 +574,15 @@ export function PostCallSummaryCard({
                   >
                     <div className="space-y-1">
                       <p className="text-sm font-extrabold text-slate-900">
-                        {t.phrase}
+                        <ClickableText
+                          text={t.phrase}
+                          language={
+                            summary.detectedLanguage === 'mixed'
+                              ? undefined
+                              : summary.detectedLanguage
+                          }
+                          contextSentence={t.phrase}
+                        />
                       </p>
                       {t.phonetic && (
                         <p className="text-[11px] font-mono text-indigo-600">

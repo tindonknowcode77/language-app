@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { PigCoachMascot, type PigMood } from '@/components/PigCoachMascot';
 import { PostCallSummaryCard } from '@/components/PostCallSummaryCard';
+import { ClickableText } from '@/components/WordLookupProvider';
 import { api } from '@/lib/api';
 import type {
   CallSummaryReport,
@@ -1246,13 +1247,21 @@ export function LiveVoiceRoleplayPanel({
                   const { cleanText, fixes } = extractFixTags(horizontalSub.text);
                   return (
                     <div className="inline-flex items-center gap-2.5 pr-6 text-sm sm:text-base font-semibold text-slate-800">
-                      <span>{cleanText || horizontalSub.text}</span>
+                      <ClickableText
+                        text={cleanText || horizontalSub.text}
+                        contextSentence={cleanText || horizontalSub.text}
+                      />
                       {fixes.map((f, idx) => (
                         <span
                           key={idx}
                           className="inline-flex items-center gap-1 rounded-full bg-emerald-100 border border-emerald-300 px-2.5 py-0.5 text-xs font-extrabold text-emerald-800"
                         >
-                          ✅ {f}
+                          ✅{' '}
+                          <ClickableText
+                            text={f}
+                            contextSentence={f}
+                            wordClassName="hover:bg-emerald-200/80 hover:text-emerald-950"
+                          />
                         </span>
                       ))}
                       {horizontalSub.streaming && (
@@ -1692,7 +1701,12 @@ export function LiveVoiceRoleplayPanel({
                                 key={idx}
                                 className="text-xs font-semibold text-emerald-950"
                               >
-                                ✅ {fix}
+                                ✅{' '}
+                                <ClickableText
+                                  text={fix}
+                                  contextSentence={fix}
+                                  wordClassName="hover:bg-emerald-200/80 hover:text-emerald-950"
+                                />
                               </p>
                             ))}
                           </div>
@@ -1704,7 +1718,11 @@ export function LiveVoiceRoleplayPanel({
                               return (
                                 <div key={idx} className="flex justify-end">
                                   <div className="max-w-xl rounded-2xl rounded-tr-sm bg-indigo-600 text-white px-3 py-2 text-xs font-medium">
-                                    {m.text}
+                                    <ClickableText
+                                      text={m.text}
+                                      contextSentence={m.text}
+                                      wordClassName="hover:bg-white/25 hover:text-white"
+                                    />
                                   </div>
                                 </div>
                               );
@@ -1716,13 +1734,25 @@ export function LiveVoiceRoleplayPanel({
                                   <span className="font-extrabold text-pink-700 block">
                                     {m.personaName || s.personaName}
                                   </span>
-                                  {cleanText && <p>{cleanText}</p>}
+                                  {cleanText && (
+                                    <p>
+                                      <ClickableText
+                                        text={cleanText}
+                                        contextSentence={cleanText}
+                                      />
+                                    </p>
+                                  )}
                                   {fixes.map((fix, fIdx) => (
                                     <p
                                       key={fIdx}
                                       className="rounded-lg bg-emerald-50 border border-emerald-200 px-2 py-1 font-bold text-emerald-900"
                                     >
-                                      ✅ {fix}
+                                      ✅{' '}
+                                      <ClickableText
+                                        text={fix}
+                                        contextSentence={fix}
+                                        wordClassName="hover:bg-emerald-200/80 hover:text-emerald-950"
+                                      />
                                     </p>
                                   ))}
                                 </div>

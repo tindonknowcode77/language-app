@@ -21,6 +21,7 @@ import {
 } from './dictionary-parsers';
 import {
   ImportDictionaryToLessonDto,
+  QuickLookupDto,
   SyncDictionaryDto,
 } from './dto/dictionary.dto';
 import {
@@ -71,6 +72,21 @@ export interface DictionarySearchParams {
   limit?: number;
 }
 
+export interface QuickWordLookupResult {
+  word: string;
+  baseForm: string;
+  language: DictionaryLanguage;
+  phonetic: string;
+  partOfSpeech: string;
+  meaningVi: string;
+  otherMeaningsVi: string[];
+  contextNoteVi: string;
+  example: string;
+  exampleVi: string;
+  audioUrl?: string;
+  source: 'db' | 'gemini' | 'fallback';
+}
+
 function escapeRegex(input: string): string {
   return input.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -78,6 +94,7 @@ function escapeRegex(input: string): string {
 @Injectable()
 export class DictionaryService {
   private readonly logger = new Logger(DictionaryService.name);
+  private readonly quickLookupCache = new Map<string, QuickWordLookupResult>();
 
   private syncStatus: DictionarySyncStatus = {
     running: false,
@@ -694,6 +711,283 @@ export class DictionaryService {
     }
 
     return entry.toObject();
+  }
+
+  private detectQuickLanguage(
+    word: string,
+    hint?: DictionaryLanguage,
+  ): DictionaryLanguage {
+    if (/[\u3040-\u30ff]/.test(word)) return 'ja';
+    if (/[\u4e00-\u9fff]/.test(word)) return hint === 'ja' ? 'ja' : 'zh';
+    if (hint) return hint;
+    return 'en';
+  }
+
+  private getEnglishCandidateStems(normalized: string): string[] {
+    const stems = [normalized];
+    if (normalized.length > 4 && normalized.endsWith('ies')) {
+      stems.push(`${normalized.slice(0, -3)}y`);
+    }
+    if (normalized.length > 4 && normalized.endsWith('ing')) {
+      stems.push(normalized.slice(0, -3));
+      stems.push(`${normalized.slice(0, -3)}e`);
+    }
+    if (normalized.length > 3 && normalized.endsWith('ed')) {
+      stems.push(normalized.slice(0, -2));
+      stems.push(normalized.slice(0, -1));
+    }
+    if (normalized.length > 3 && normalized.endsWith('es')) {
+      stems.push(normalized.slice(0, -2));
+    }
+    if (normalized.length > 2 && normalized.endsWith('s')) {
+      stems.push(normalized.slice(0, -1));
+    }
+    return Array.from(new Set(stems.filter((s) => s.length >= 2)));
+  }
+
+  private putQuickCache(key: string, val: QuickWordLookupResult): void {
+    if (this.quickLookupCache.size >= 400) {
+      const oldest = this.quickLookupCache.keys().next().value;
+      if (oldest) this.quickLookupCache.delete(oldest);
+    }
+    this.quickLookupCache.set(key, val);
+  }
+
+  async quickLookup(dto: QuickLookupDto): Promise<QuickWordLookupResult> {
+    const cleanedWord = (dto.word || '')
+      .trim()
+      .replace(/^[.,!?;:"'“”‘’()[\]{}<>«»、。！？「」『』（）…]+/, '')
+      .replace(/[.,!?;:"'“”‘’()[\]{}<>«»、。！？「」『』（）…]+$/, '');
+
+    if (!cleanedWord) {
+      throw new BadRequestException('word is required');
+    }
+
+    const lang = this.detectQuickLanguage(cleanedWord, dto.language);
+    const normalized = cleanedWord.toLowerCase();
+    const context = (dto.contextSentence || '').trim().slice(0, 280);
+    const cacheKey = `${lang}:${normalized}::${context.toLowerCase().slice(0, 100)}`;
+
+    const cached = this.quickLookupCache.get(cacheKey);
+    if (cached) {
+      return cached;
+    }
+
+    // 1. Check MongoDB dictionary (exact match or basic English stem)
+    const langFilter = this.buildLanguageFilter(lang);
+    const candidates =
+      lang === 'en' ? this.getEnglishCandidateStems(normalized) : [normalized];
+
+    let dbEntry = await this.dictionaryModel
+      .findOne({ word: normalized, ...langFilter })
+      .exec();
+    if (!dbEntry && candidates.length > 1) {
+      dbEntry = await this.dictionaryModel
+        .findOne({ word: { $in: candidates }, ...langFilter })
+        .exec();
+    }
+
+    // Fast path: exact DB hit already having Vietnamese meaning & phonetic and no context sentence
+    if (
+      dbEntry &&
+      dbEntry.definitionVi?.trim() &&
+      dbEntry.phonetic?.trim() &&
+      !context
+    ) {
+      const result: QuickWordLookupResult = {
+        word: cleanedWord,
+        baseForm: dbEntry.displayWord || dbEntry.word,
+        language: lang,
+        phonetic: dbEntry.phonetic.trim(),
+        partOfSpeech: dbEntry.partOfSpeech || '',
+        meaningVi: dbEntry.definitionVi.trim(),
+        otherMeaningsVi: [],
+        contextNoteVi: '',
+        example: dbEntry.exampleSentence || '',
+        exampleVi: '',
+        audioUrl: dbEntry.audioUrl || undefined,
+        source: 'db',
+      };
+      this.putQuickCache(cacheKey, result);
+      return result;
+    }
+
+    // 2. Context-aware fast Gemini lookup (gives exact meaning in this conversation!)
+    const apiKey = this.configService.get<string>('GEMINI_API_KEY')?.trim();
+    const configuredModel =
+      this.configService.get<string>('GEMINI_MODEL')?.trim() ||
+      'gemini-2.5-flash';
+    const modelsToTry = Array.from(
+      new Set([
+        configuredModel,
+        'gemini-2.5-flash-lite',
+        'gemini-2.5-flash',
+      ]),
+    );
+
+    if (apiKey) {
+      const langLabel =
+        lang === 'zh'
+          ? 'Chinese (Simplified/Traditional)'
+          : lang === 'ja'
+            ? 'Japanese'
+            : 'English';
+
+      const prompt = `You are an instant pop-up dictionary for Vietnamese language learners.
+Explain the clicked word concisely and accurately in Vietnamese.
+- Word clicked: "${cleanedWord}"
+- Detected language: ${langLabel}
+- Context sentence: ${context ? `"${context}"` : '(none)'}
+${dbEntry?.definition ? `- Reference dictionary definition: "${dbEntry.definition.slice(0, 180)}"` : ''}
+
+Return ONLY valid JSON with these exact keys:
+{
+  "baseForm": "dictionary base form of the word (or same as clicked word if already base form)",
+  "phonetic": "IPA (for English), Pinyin with tone marks (for Chinese), or Hiragana + Romaji (for Japanese)",
+  "partOfSpeech": "short Vietnamese part of speech (e.g., danh từ, động từ, tính từ, trạng từ, cụm từ, trợ từ)",
+  "meaningVi": "crisp, natural Vietnamese meaning specifically matching this context (3-10 words)",
+  "otherMeaningsVi": ["1-2 other common short Vietnamese meanings if different, otherwise empty array []"],
+  "contextNoteVi": "1 very short Vietnamese sentence explaining how it is used in the context sentence (or empty string if no context)",
+  "example": "1 short everyday real-life example sentence in the target language",
+  "exampleVi": "natural Vietnamese translation of the example"
+}`;
+
+      for (const model of modelsToTry) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 8000);
+        try {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+            apiKey,
+          )}`;
+          const response = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: controller.signal,
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: {
+                responseMimeType: 'application/json',
+                temperature: 0.2,
+              },
+            }),
+          });
+          clearTimeout(timer);
+
+          if (!response.ok) {
+            if (response.status === 429 || response.status >= 500 || response.status === 404) {
+              continue;
+            }
+            break;
+          }
+
+          const payload = (await response.json()) as {
+            candidates?: Array<{
+              content?: { parts?: Array<{ text?: string }> };
+            }>;
+          };
+          const rawText =
+            payload.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+          if (!rawText) continue;
+
+          const cleaned = rawText
+            .replace(/^```json\s*/i, '')
+            .replace(/^```\s*/i, '')
+            .replace(/\s*```$/, '');
+          const parsed = JSON.parse(cleaned) as Partial<QuickWordLookupResult>;
+
+          if (parsed.meaningVi && parsed.meaningVi.trim()) {
+            const result: QuickWordLookupResult = {
+              word: cleanedWord,
+              baseForm: (parsed.baseForm || dbEntry?.displayWord || cleanedWord).trim(),
+              language: lang,
+              phonetic: (parsed.phonetic || dbEntry?.phonetic || '').trim(),
+              partOfSpeech: (
+                parsed.partOfSpeech ||
+                dbEntry?.partOfSpeech ||
+                ''
+              ).trim(),
+              meaningVi: parsed.meaningVi.trim(),
+              otherMeaningsVi: Array.isArray(parsed.otherMeaningsVi)
+                ? parsed.otherMeaningsVi
+                    .map((m) => String(m || '').trim())
+                    .filter(Boolean)
+                    .slice(0, 3)
+                : [],
+              contextNoteVi: (parsed.contextNoteVi || '').trim(),
+              example: (parsed.example || dbEntry?.exampleSentence || '').trim(),
+              exampleVi: (parsed.exampleVi || '').trim(),
+              audioUrl: dbEntry?.audioUrl || undefined,
+              source: 'gemini',
+            };
+
+            // Opportunistically cache definitionVi/phonetic back to DB entry
+            if (dbEntry && (!dbEntry.definitionVi?.trim() || !dbEntry.phonetic?.trim())) {
+              if (!dbEntry.definitionVi?.trim()) {
+                dbEntry.definitionVi = result.meaningVi;
+              }
+              if (!dbEntry.phonetic?.trim() && result.phonetic) {
+                dbEntry.phonetic = result.phonetic;
+              }
+              dbEntry.save().catch(() => {});
+            }
+
+            this.putQuickCache(cacheKey, result);
+            return result;
+          }
+        } catch {
+          clearTimeout(timer);
+          continue;
+        }
+      }
+    }
+
+    // 3. Fallback: DB entry + MyMemory translation
+    if (dbEntry) {
+      let meaningVi = dbEntry.definitionVi?.trim() || '';
+      if (!meaningVi) {
+        meaningVi = await this.translateViaMyMemory(
+          dbEntry.definition || dbEntry.displayWord,
+          lang === 'zh' ? 'zh-CN' : lang === 'ja' ? 'ja' : 'en',
+        ).catch(() => '');
+      }
+      const result: QuickWordLookupResult = {
+        word: cleanedWord,
+        baseForm: dbEntry.displayWord || dbEntry.word,
+        language: lang,
+        phonetic: dbEntry.phonetic || '',
+        partOfSpeech: dbEntry.partOfSpeech || '',
+        meaningVi: meaningVi || dbEntry.definition || cleanedWord,
+        otherMeaningsVi: [],
+        contextNoteVi: '',
+        example: dbEntry.exampleSentence || '',
+        exampleVi: '',
+        audioUrl: dbEntry.audioUrl || undefined,
+        source: 'db',
+      };
+      this.putQuickCache(cacheKey, result);
+      return result;
+    }
+
+    const fallbackVi = await this.translateViaMyMemory(
+      cleanedWord,
+      lang === 'zh' ? 'zh-CN' : lang === 'ja' ? 'ja' : 'en',
+    ).catch(() => '');
+
+    const fallbackResult: QuickWordLookupResult = {
+      word: cleanedWord,
+      baseForm: cleanedWord,
+      language: lang,
+      phonetic: '',
+      partOfSpeech: '',
+      meaningVi: fallbackVi || 'Chưa tìm thấy nghĩa của từ này.',
+      otherMeaningsVi: [],
+      contextNoteVi: '',
+      example: '',
+      exampleVi: '',
+      source: 'fallback',
+    };
+    this.putQuickCache(cacheKey, fallbackResult);
+    return fallbackResult;
   }
 
   async retranslateWordToVietnamese(

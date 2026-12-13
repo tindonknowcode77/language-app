@@ -13,6 +13,7 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import {
   ImportDictionaryToLessonDto,
+  QuickLookupDto,
   SyncDictionaryDto,
 } from './dto/dictionary.dto';
 import { DictionaryService } from './dictionary.service';
@@ -66,6 +67,11 @@ export class DictionaryController {
       parseLanguage(language),
       level,
     );
+  }
+
+  @Post('quick-lookup')
+  quickLookup(@Body() dto: QuickLookupDto) {
+    return this.dictionaryService.quickLookup(dto);
   }
 
   @Get('word/:word')

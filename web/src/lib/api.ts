@@ -17,6 +17,7 @@ import type {
   LessonExercise,
   ManagedUser,
   ProgressSummary,
+  QuickWordLookupResult,
   ReflexEvaluateResponse,
   RoleplayCategory,
   RoleplayLanguage,
@@ -493,6 +494,17 @@ export const api = {
     return request<DictionaryEntry>(
       `/dictionary/word/${encodeURIComponent(word)}?${qs.toString()}`,
     );
+  },
+
+  quickLookupWord(body: {
+    word: string;
+    contextSentence?: string;
+    language?: 'en' | 'zh' | 'ja';
+  }): Promise<QuickWordLookupResult> {
+    return request<QuickWordLookupResult>('/dictionary/quick-lookup', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
   },
 
   retranslateDictionaryWordVi(

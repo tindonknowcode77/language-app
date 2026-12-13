@@ -74,3 +74,16 @@ export class ImportDictionaryToLessonDto {
   @IsBoolean()
   autoTranslateVi?: boolean;
 }
+
+export class QuickLookupDto {
+  @IsString()
+  word: string;
+
+  @IsOptional()
+  @IsString()
+  contextSentence?: string;
+
+  @IsOptional()
+  @IsIn(['en', 'zh', 'ja'])
+  language?: 'en' | 'zh' | 'ja';
+}

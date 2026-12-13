@@ -29,6 +29,7 @@ import {
 import { LiveVoiceRoleplayPanel } from '@/components/LiveVoiceRoleplayPanel';
 import { PigCoachMascot, type PigMood } from '@/components/PigCoachMascot';
 import { PostCallSummaryCard } from '@/components/PostCallSummaryCard';
+import { ClickableText } from '@/components/WordLookupProvider';
 import { api } from '@/lib/api';
 import type {
   AiVoiceMood,
@@ -2010,7 +2011,11 @@ export function RoleplayStudioView({
                     )}
 
                     <p className="text-sm font-semibold text-slate-900 leading-relaxed">
-                      {msg.text}
+                      <ClickableText
+                        text={msg.text}
+                        language={activeScenario.language}
+                        contextSentence={msg.text}
+                      />
                     </p>
                     {msg.phonetic && (
                       <p className="text-xs font-mono text-indigo-600">
@@ -2029,7 +2034,12 @@ export function RoleplayStudioView({
                   {/* User Speech Bubble */}
                   <div className="max-w-2xl rounded-2xl rounded-tr-sm bg-indigo-600 text-white px-4 py-3 shadow-sm">
                     <p className="text-sm font-medium leading-relaxed">
-                      {msg.text}
+                      <ClickableText
+                        text={msg.text}
+                        language={activeScenario.language}
+                        contextSentence={msg.text}
+                        wordClassName="hover:bg-white/25 hover:text-white"
+                      />
                     </p>
                   </div>
 
@@ -2070,7 +2080,12 @@ export function RoleplayStudioView({
                           <span className="font-bold">
                             🛠️ {locale === 'vi' ? 'Sửa ngữ pháp: ' : 'Grammar fix: '}
                           </span>
-                          {msg.coaching.grammarCorrection}
+                          <ClickableText
+                            text={msg.coaching.grammarCorrection}
+                            language={activeScenario.language}
+                            contextSentence={msg.coaching.grammarCorrection}
+                            wordClassName="hover:bg-rose-200/70 hover:text-rose-950"
+                          />
                         </div>
                       )}
 
@@ -2099,7 +2114,12 @@ export function RoleplayStudioView({
                             </button>
                           </div>
                           <p className="text-sm font-semibold text-emerald-950">
-                            {msg.coaching.nativeAlternative}
+                            <ClickableText
+                              text={msg.coaching.nativeAlternative}
+                              language={activeScenario.language}
+                              contextSentence={msg.coaching.nativeAlternative}
+                              wordClassName="hover:bg-emerald-200/70 hover:text-emerald-950"
+                            />
                           </p>
                           {msg.coaching.nativeNote && (
                             <p className="text-xs text-emerald-800">

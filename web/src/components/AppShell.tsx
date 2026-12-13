@@ -21,6 +21,7 @@ import { OnboardingView } from '@/components/OnboardingView';
 import { ProfileView } from '@/components/ProfileView';
 import { RoleplayStudioView } from '@/components/RoleplayStudioView';
 import { SrsReviewView } from '@/components/SrsReviewView';
+import { WordLookupProvider } from '@/components/WordLookupProvider';
 import VariableFontHoverNav from '@/components/ui/m-variable-font-hover-1';
 import { api } from '@/lib/api';
 import { tr } from '@/lib/i18n';
@@ -297,6 +298,11 @@ export function AppShell() {
   };
 
   return (
+    <WordLookupProvider
+      locale={locale}
+      token={session.accessToken}
+      onWordSavedToSrs={handleRefreshCards}
+    >
     <div
       className={`min-h-screen flex flex-col ${
         tab === 'porky' ? 'bg-slate-50/30' : 'bg-slate-50'
@@ -487,5 +493,6 @@ export function AppShell() {
         </main>
       </div>
     </div>
+    </WordLookupProvider>
   );
 }

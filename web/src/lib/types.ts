@@ -201,6 +201,21 @@ export interface DictionaryStats {
   syncStatus: DictionarySyncStatus;
 }
 
+export interface QuickWordLookupResult {
+  word: string;
+  baseForm: string;
+  language: DictionaryLanguage;
+  phonetic: string;
+  partOfSpeech: string;
+  meaningVi: string;
+  otherMeaningsVi: string[];
+  contextNoteVi: string;
+  example: string;
+  exampleVi: string;
+  audioUrl?: string;
+  source: 'db' | 'gemini' | 'fallback';
+}
+
 export interface WordPronunciationItem {
   word: string;
   status: 'correct' | 'mispronounced' | 'missing';
