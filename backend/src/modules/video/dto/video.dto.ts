@@ -2,6 +2,7 @@ import {
   IsArray,
   IsIn,
   IsInt,
+  IsNumber,
   IsOptional,
   IsString,
   Min,
@@ -16,6 +17,37 @@ export class FetchYoutubeSubtitlesDto {
   @IsOptional()
   @IsIn(['auto', 'en', 'zh', 'ja'])
   sourceLanguage?: 'auto' | 'en' | 'zh' | 'ja';
+}
+
+export class AnalyzeUniversalVideoUrlDto {
+  @IsString()
+  url: string;
+
+  @IsOptional()
+  @IsIn(['auto', 'en', 'zh', 'ja'])
+  sourceLanguage?: 'auto' | 'en' | 'zh' | 'ja';
+}
+
+export class TranscribeMediaAudioDto {
+  @IsString()
+  audioBase64: string;
+
+  @IsOptional()
+  @IsString()
+  mimeType?: string;
+
+  @IsOptional()
+  @IsIn(['auto', 'en', 'zh', 'ja'])
+  sourceLanguage?: 'auto' | 'en' | 'zh' | 'ja';
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  offsetSeconds?: number;
+
+  @IsOptional()
+  @IsIn(['full', 'chunk'])
+  mode?: 'full' | 'chunk';
 }
 
 export class SubtitleLineInputDto {

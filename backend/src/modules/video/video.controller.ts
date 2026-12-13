@@ -1,7 +1,9 @@
 import { Body, Controller, Post } from '@nestjs/common';
 import {
+  AnalyzeUniversalVideoUrlDto,
   ExplainVideoLineDto,
   FetchYoutubeSubtitlesDto,
+  TranscribeMediaAudioDto,
   TranslateSubtitlesDto,
 } from './dto/video.dto';
 import { VideoService } from './video.service';
@@ -13,6 +15,16 @@ export class VideoController {
   @Post('youtube')
   fetchYoutube(@Body() dto: FetchYoutubeSubtitlesDto) {
     return this.videoService.fetchYoutubeSubtitles(dto);
+  }
+
+  @Post('analyze-url')
+  analyzeUrl(@Body() dto: AnalyzeUniversalVideoUrlDto) {
+    return this.videoService.analyzeUniversalUrl(dto);
+  }
+
+  @Post('transcribe-audio')
+  transcribeAudio(@Body() dto: TranscribeMediaAudioDto) {
+    return this.videoService.transcribeMediaAudio(dto);
   }
 
   @Post('translate-batch')

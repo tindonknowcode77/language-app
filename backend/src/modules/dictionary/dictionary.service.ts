@@ -816,12 +816,13 @@ export class DictionaryService {
     const apiKey = this.configService.get<string>('GEMINI_API_KEY')?.trim();
     const configuredModel =
       this.configService.get<string>('GEMINI_MODEL')?.trim() ||
-      'gemini-2.5-flash';
+      'gemini-3.5-flash-lite';
     const modelsToTry = Array.from(
       new Set([
         configuredModel,
-        'gemini-2.5-flash-lite',
-        'gemini-2.5-flash',
+        'gemini-3.5-flash-lite',
+        'gemini-3.5-flash',
+        'gemini-3.1-flash-lite',
       ]),
     );
 

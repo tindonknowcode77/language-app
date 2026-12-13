@@ -429,7 +429,10 @@ export interface VideoTrackMeta {
 }
 
 export interface FetchYoutubeVideoResponse {
-  videoId: string;
+  sourceType: 'youtube' | 'direct' | 'external_tab';
+  videoId?: string;
+  mediaUrl?: string;
+  externalUrl?: string;
   title: string;
   author: string;
   durationSeconds: number;
@@ -439,7 +442,14 @@ export interface FetchYoutubeVideoResponse {
   availableTracks: VideoTrackMeta[];
   cues: VideoSubtitleCue[];
   hasSubtitles: boolean;
+  subtitleSource?: 'youtube_cc' | 'gemini_audio' | 'none';
   notice?: string;
+}
+
+export interface TranscribeMediaAudioResponse {
+  detectedLanguage: RoleplayLanguage;
+  hasSpeech: boolean;
+  cues: VideoSubtitleCue[];
 }
 
 export interface VideoLineExplanation {

@@ -9,22 +9,26 @@ import {
   ChevronLeft,
   ChevronRight,
   Clapperboard,
+  ExternalLink,
   Eye,
   EyeOff,
   FileText,
   Gauge,
+  Headphones,
   Languages,
+  Link2,
   Loader2,
   Mic,
   Pause,
   Play,
+  Radio,
   Repeat,
   Search,
   Sparkles,
+  Square,
   Upload,
   Volume2,
   X,
-  Youtube,
 } from 'lucide-react';
 import { ClickableText } from '@/components/WordLookupProvider';
 import { api } from '@/lib/api';
@@ -226,7 +230,9 @@ export function VideoLearnView({
   onWordSavedToSrs,
   onPracticeSpeech,
 }: VideoLearnViewProps) {
-  const [sourceMode, setSourceMode] = useState<'youtube' | 'local'>('youtube');
+  const [sourceMode, setSourceMode] = useState<'url' | 'local' | 'live_tab'>(
+    'url',
+  );
   const [urlInput, setUrlInput] = useState('');
   const [sourceLang, setSourceLang] = useState<'auto' | 'en' | 'zh' | 'ja'>(
     'auto',
@@ -236,13 +242,27 @@ export function VideoLearnView({
   const [activeMode, setActiveMode] = useState<'youtube' | 'local' | null>(null);
   const [videoId, setVideoId] = useState<string | null>(null);
   const [localVideoUrl, setLocalVideoUrl] = useState<string | null>(null);
+  const [localVideoFile, setLocalVideoFile] = useState<File | null>(null);
+  const [externalUrl, setExternalUrl] = useState<string | null>(null);
   const [videoTitle, setVideoTitle] = useState('');
   const [videoAuthor, setVideoAuthor] = useState('');
   const [detectedLang, setDetectedLang] = useState<RoleplayLanguage>('en');
   const [cues, setCues] = useState<VideoSubtitleCue[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [loadingVideo, setLoadingVideo] = useState(false);
+  const [transcribingLocal, setTranscribingLocal] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Live Tab Audio Real-time Translator state (works on TikTok, Facebook, Netflix, Anime, ANY site!)
+  const [liveTabActive, setLiveTabActive] = useState(false);
+  const [liveTabProcessing, setLiveTabProcessing] = useState(false);
+  const [liveTabCues, setLiveTabCues] = useState<VideoSubtitleCue[]>([]);
+  const [liveTabError, setLiveTabError] = useState<string | null>(null);
+  const liveTabStreamRef = useRef<MediaStream | null>(null);
+  const liveTabActiveRef = useRef(false);
+  const liveTabStartedAtRef = useRef<number>(0);
+  const liveTabRecorderRef = useRef<MediaRecorder | null>(null);
+  const liveTabTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Playback & dual-subtitle controls
   const [currentTime, setCurrentTime] = useState(0);
@@ -279,12 +299,182 @@ export function VideoLearnView({
     loopSentenceRef.current = loopSentence;
   }, [loopSentence]);
 
-  // Cleanup local object URL on unmount
+  // Cleanup local object URL & live tab capture on unmount
   useEffect(() => {
     return () => {
       if (localVideoUrl) URL.revokeObjectURL(localVideoUrl);
     };
   }, [localVideoUrl]);
+
+  const stopLiveTabTranslation = useCallback(() => {
+    liveTabActiveRef.current = false;
+    setLiveTabActive(false);
+    setLiveTabProcessing(false);
+    if (liveTabTimerRef.current) {
+      clearTimeout(liveTabTimerRef.current);
+      liveTabTimerRef.current = null;
+    }
+    if (liveTabRecorderRef.current) {
+      try {
+        if (liveTabRecorderRef.current.state !== 'inactive') {
+          liveTabRecorderRef.current.stop();
+        }
+      } catch {
+        // ignore
+      }
+      liveTabRecorderRef.current = null;
+    }
+    if (liveTabStreamRef.current) {
+      liveTabStreamRef.current.getTracks().forEach((t) => t.stop());
+      liveTabStreamRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      stopLiveTabTranslation();
+    };
+  }, [stopLiveTabTranslation]);
+
+  const blobToBase64 = (blob: Blob): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Failed to read audio chunk'));
+      reader.readAsDataURL(blob);
+    });
+
+  const startLiveTabTranslation = useCallback(async () => {
+    setLiveTabError(null);
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices?.getDisplayMedia
+    ) {
+      setLiveTabError(
+        locale === 'vi'
+          ? 'Trình duyệt của bạn chưa hỗ trợ chia sẻ âm thanh Tab. Hãy dùng Chrome hoặc Edge trên máy tính.'
+          : 'Your browser does not support Tab Audio capture. Use Chrome or Edge on desktop.',
+      );
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: true,
+      });
+
+      const audioTracks = stream.getAudioTracks();
+      if (audioTracks.length === 0) {
+        stream.getTracks().forEach((t) => t.stop());
+        setLiveTabError(
+          locale === 'vi'
+            ? 'Bạn chưa bật tùy chọn "Chia sẻ âm thanh tab" (Share tab audio). Hãy bấm lại và tick ô chia sẻ âm thanh nhé!'
+            : 'No audio track captured. Please check "Share tab audio" in the picker!',
+        );
+        return;
+      }
+
+      // Keep audio-only stream for low CPU & memory usage
+      const audioOnlyStream = new MediaStream(audioTracks);
+      liveTabStreamRef.current = stream;
+      liveTabActiveRef.current = true;
+      liveTabStartedAtRef.current = Date.now();
+      setLiveTabActive(true);
+      setSourceMode('live_tab');
+
+      // Stop automatically if user clicks Chrome's native "Stop sharing" button
+      audioTracks[0].onended = () => {
+        stopLiveTabTranslation();
+      };
+
+      const preferredMime = MediaRecorder.isTypeSupported(
+        'audio/webm;codecs=opus',
+      )
+        ? 'audio/webm;codecs=opus'
+        : MediaRecorder.isTypeSupported('audio/webm')
+          ? 'audio/webm'
+          : '';
+
+      const recordNextChunk = () => {
+        if (!liveTabActiveRef.current) return;
+        const chunkStartSec = Math.max(
+          0,
+          (Date.now() - liveTabStartedAtRef.current) / 1000,
+        );
+        const chunks: Blob[] = [];
+        const recorder = preferredMime
+          ? new MediaRecorder(audioOnlyStream, { mimeType: preferredMime })
+          : new MediaRecorder(audioOnlyStream);
+        liveTabRecorderRef.current = recorder;
+
+        recorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+        };
+
+        recorder.onstop = () => {
+          if (liveTabActiveRef.current) {
+            recordNextChunk();
+          }
+          if (chunks.length === 0) return;
+          const blob = new Blob(chunks, {
+            type: recorder.mimeType || 'audio/webm',
+          });
+          if (blob.size < 1500) return;
+
+          setLiveTabProcessing(true);
+          void blobToBase64(blob)
+            .then((b64) =>
+              api.transcribeVideoAudio({
+                audioBase64: b64,
+                mimeType: blob.type || 'audio/webm',
+                sourceLanguage: sourceLang,
+                offsetSeconds: chunkStartSec,
+                mode: 'chunk',
+              }),
+            )
+            .then((res) => {
+              if (res.hasSpeech && res.cues.length > 0) {
+                setDetectedLang(res.detectedLanguage);
+                setLiveTabCues((prev) => {
+                  const baseIdx = prev.length;
+                  const appended = res.cues.map((c, idx) => ({
+                    ...c,
+                    index: baseIdx + idx,
+                  }));
+                  return [...prev, ...appended];
+                });
+              }
+            })
+            .catch(() => {
+              // Keep stream running seamlessly on transient network hiccup
+            })
+            .finally(() => {
+              setLiveTabProcessing(false);
+            });
+        };
+
+        recorder.start();
+        liveTabTimerRef.current = setTimeout(() => {
+          if (recorder.state !== 'inactive') {
+            try {
+              recorder.stop();
+            } catch {
+              // ignore
+            }
+          }
+        }, 4800);
+      };
+
+      recordNextChunk();
+    } catch {
+      setLiveTabError(
+        locale === 'vi'
+          ? 'Đã hủy chọn Tab chia sẻ âm thanh.'
+          : 'Tab audio selection cancelled.',
+      );
+    }
+  }, [locale, sourceLang, stopLiveTabTranslation]);
 
   // Find currently active subtitle cue
   const activeCueIndex = useMemo(() => {
@@ -512,7 +702,7 @@ export function VideoLearnView({
     }
   };
 
-  const handleLoadYoutube = async (
+  const handleLoadAnyVideoUrl = async (
     rawUrl: string,
     langOverride?: 'auto' | 'en' | 'zh' | 'ja',
   ) => {
@@ -521,17 +711,17 @@ export function VideoLearnView({
     setLoadingVideo(true);
     setError(null);
     setNotice(null);
+    setExternalUrl(null);
     setExplanation(null);
     setExplainError(null);
     translatingIndicesRef.current.clear();
 
     try {
-      const res = await api.fetchYoutubeVideo({
+      const res = await api.analyzeUniversalVideoUrl({
         url: trimmed,
         sourceLanguage: langOverride ?? sourceLang,
       });
-      setActiveMode('youtube');
-      setVideoId(res.videoId);
+
       setVideoTitle(res.title);
       setVideoAuthor(res.author);
       setDetectedLang(res.detectedLanguage);
@@ -539,13 +729,28 @@ export function VideoLearnView({
       setNotice(res.notice || null);
       setCurrentTime(0);
       setLoopSentence(false);
+
+      if (res.sourceType === 'youtube' && res.videoId) {
+        setActiveMode('youtube');
+        setVideoId(res.videoId);
+      } else if (res.sourceType === 'direct' && res.mediaUrl) {
+        if (localVideoUrl) URL.revokeObjectURL(localVideoUrl);
+        setLocalVideoUrl(res.mediaUrl);
+        setLocalVideoFile(null);
+        setVideoId(null);
+        setActiveMode('local');
+      } else {
+        setActiveMode(null);
+        setVideoId(null);
+        setExternalUrl(res.externalUrl || trimmed);
+      }
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
           : locale === 'vi'
-            ? 'Không tải được video YouTube này.'
-            : 'Failed to load YouTube video.',
+            ? 'Không tải được video từ link này.'
+            : 'Failed to load video from this URL.',
       );
     } finally {
       setLoadingVideo(false);
@@ -555,16 +760,65 @@ export function VideoLearnView({
   const handleLocalVideoFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (localVideoUrl) URL.revokeObjectURL(localVideoUrl);
+    if (localVideoUrl && localVideoUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(localVideoUrl);
+    }
     const nextUrl = URL.createObjectURL(file);
     setLocalVideoUrl(nextUrl);
+    setLocalVideoFile(file);
+    setExternalUrl(null);
     setActiveMode('local');
     setVideoId(null);
     setVideoTitle(file.name);
     setVideoAuthor(locale === 'vi' ? 'Video trên máy của bạn' : 'Local Video');
     setCurrentTime(0);
     setError(null);
+    setNotice(null);
     setExplanation(null);
+  };
+
+  const handleAutoTranscribeLocalVideo = async () => {
+    if (!localVideoFile || transcribingLocal) return;
+    const maxBytes = 11 * 1024 * 1024;
+    if (localVideoFile.size > maxBytes) {
+      setError(
+        locale === 'vi'
+          ? 'File video trên 11MB hơi lớn để gửi 1 lần. Bạn hãy bật phát video rồi dùng nút "🎧 Dịch trực tiếp Tab" để AI nghe dịch trực tiếp mà không giới hạn dung lượng nhé!'
+          : 'File is larger than 11MB. Play it and use "Live Tab Translate" for unlimited length!',
+      );
+      return;
+    }
+    setTranscribingLocal(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const b64 = await blobToBase64(localVideoFile);
+      const res = await api.transcribeVideoAudio({
+        audioBase64: b64,
+        mimeType: localVideoFile.type || 'video/mp4',
+        sourceLanguage: sourceLang,
+        mode: 'full',
+      });
+      setDetectedLang(res.detectedLanguage);
+      setCues(res.cues);
+      if (res.cues.length === 0) {
+        setNotice(
+          locale === 'vi'
+            ? 'Không nhận diện được lời thoại rõ ràng trong file video này.'
+            : 'No clear speech detected in this file.',
+        );
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : locale === 'vi'
+            ? 'AI chưa tạo được phụ đề cho file này.'
+            : 'Failed to transcribe local video.',
+      );
+    } finally {
+      setTranscribingLocal(false);
+    }
   };
 
   const handleLocalSubtitleFile = async (
@@ -712,18 +966,18 @@ export function VideoLearnView({
             </div>
           </div>
 
-          <div className="inline-flex rounded-full bg-slate-100 p-1 text-xs font-bold">
+          <div className="inline-flex flex-wrap rounded-full bg-slate-100 p-1 text-xs font-bold gap-0.5">
             <button
               type="button"
-              onClick={() => setSourceMode('youtube')}
+              onClick={() => setSourceMode('url')}
               className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 transition ${
-                sourceMode === 'youtube'
-                  ? 'bg-white text-rose-600 shadow-sm'
+                sourceMode === 'url'
+                  ? 'bg-white text-pink-600 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <Youtube className="h-3.5 w-3.5" />
-              YouTube
+              <Link2 className="h-3.5 w-3.5" />
+              {locale === 'vi' ? 'Dán link Video' : 'Paste Video URL'}
             </button>
             <button
               type="button"
@@ -737,14 +991,29 @@ export function VideoLearnView({
               <Upload className="h-3.5 w-3.5" />
               {locale === 'vi' ? 'Video trên máy' : 'Local Video'}
             </button>
+            <button
+              type="button"
+              onClick={() => setSourceMode('live_tab')}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 transition ${
+                sourceMode === 'live_tab'
+                  ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Headphones className="h-3.5 w-3.5" />
+              {locale === 'vi' ? 'Dịch trực tiếp Tab' : 'Live Tab Sub'}
+              {liveTabActive && (
+                <span className="h-2 w-2 rounded-full bg-white animate-ping" />
+              )}
+            </button>
           </div>
         </div>
 
-        {sourceMode === 'youtube' ? (
+        {sourceMode === 'url' ? (
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              void handleLoadYoutube(urlInput);
+              void handleLoadAnyVideoUrl(urlInput);
             }}
             className="flex flex-col sm:flex-row gap-2.5"
           >
@@ -754,8 +1023,8 @@ export function VideoLearnView({
               onChange={(e) => setUrlInput(e.target.value)}
               placeholder={
                 locale === 'vi'
-                  ? 'Dán link YouTube vào đây (VD: https://www.youtube.com/watch?v=...)'
-                  : 'Paste a YouTube link here...'
+                  ? 'Dán bất kỳ link video nào (YouTube, Shorts, link .mp4/.webm, TikTok, Facebook...)'
+                  : 'Paste any video link (YouTube, Shorts, .mp4/.webm, TikTok, Facebook...)'
               }
               className="flex-1 rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-pink-400 focus:outline-none"
             />
@@ -786,55 +1055,281 @@ export function VideoLearnView({
               {locale === 'vi' ? 'Mở & Dịch phụ đề' : 'Load & Translate'}
             </button>
           </form>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="flex items-center gap-3 rounded-2xl border border-dashed border-indigo-300 bg-indigo-50/40 hover:bg-indigo-50 px-4 py-3 cursor-pointer transition">
-              <Upload className="h-5 w-5 text-indigo-600 shrink-0" />
-              <div className="min-w-0">
-                <p className="text-xs font-extrabold text-indigo-900">
-                  {locale === 'vi'
-                    ? '1. Chọn file Video (.mp4, .webm, .mov)'
-                    : '1. Select Video File (.mp4, .webm)'}
-                </p>
-                <p className="text-[11px] text-indigo-700/80 truncate">
-                  {activeMode === 'local' && videoTitle
-                    ? videoTitle
-                    : locale === 'vi'
-                      ? 'Phát trực tiếp trên trình duyệt, không cần upload lên server'
-                      : 'Plays locally in browser'}
-                </p>
-              </div>
-              <input
-                type="file"
-                accept="video/*"
-                onChange={handleLocalVideoFile}
-                className="hidden"
-              />
-            </label>
+        ) : sourceMode === 'local' ? (
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="flex items-center gap-3 rounded-2xl border border-dashed border-indigo-300 bg-indigo-50/40 hover:bg-indigo-50 px-4 py-3 cursor-pointer transition">
+                <Upload className="h-5 w-5 text-indigo-600 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold text-indigo-900">
+                    {locale === 'vi'
+                      ? '1. Chọn file Video (.mp4, .webm, .mov)'
+                      : '1. Select Video File (.mp4, .webm)'}
+                  </p>
+                  <p className="text-[11px] text-indigo-700/80 truncate">
+                    {activeMode === 'local' && videoTitle
+                      ? videoTitle
+                      : locale === 'vi'
+                        ? 'Phát trực tiếp trên trình duyệt, không cần có sẵn .srt'
+                        : 'Plays locally in browser — .srt optional'}
+                  </p>
+                </div>
+                <input
+                  type="file"
+                  accept="video/*,audio/*"
+                  onChange={handleLocalVideoFile}
+                  className="hidden"
+                />
+              </label>
 
-            <label className="flex items-center gap-3 rounded-2xl border border-dashed border-pink-300 bg-pink-50/40 hover:bg-pink-50 px-4 py-3 cursor-pointer transition">
-              <FileText className="h-5 w-5 text-pink-600 shrink-0" />
-              <div className="min-w-0">
-                <p className="text-xs font-extrabold text-pink-900">
+              <label className="flex items-center gap-3 rounded-2xl border border-dashed border-pink-300 bg-pink-50/40 hover:bg-pink-50 px-4 py-3 cursor-pointer transition">
+                <FileText className="h-5 w-5 text-pink-600 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold text-pink-900">
+                    {locale === 'vi'
+                      ? '2. File phụ đề .srt/.vtt (Tùy chọn)'
+                      : '2. Subtitle File .srt/.vtt (Optional)'}
+                  </p>
+                  <p className="text-[11px] text-pink-700/80 truncate">
+                    {cues.length > 0 && activeMode === 'local'
+                      ? `${cues.length} ${locale === 'vi' ? 'dòng phụ đề đã nạp' : 'lines loaded'}`
+                      : locale === 'vi'
+                        ? 'Không có file .srt? Bấm nút AI tự nghe bên dưới!'
+                        : 'No .srt? Use AI auto-transcribe below!'}
+                  </p>
+                </div>
+                <input
+                  type="file"
+                  accept=".srt,.vtt,text/vtt"
+                  onChange={(e) => void handleLocalSubtitleFile(e)}
+                  className="hidden"
+                />
+              </label>
+            </div>
+
+            {localVideoFile && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-gradient-to-r from-indigo-50 to-pink-50 border border-indigo-200/70 px-4 py-2.5">
+                <p className="text-xs font-semibold text-slate-700">
                   {locale === 'vi'
-                    ? '2. Chọn file phụ đề (.srt / .vtt)'
-                    : '2. Select Subtitle File (.srt / .vtt)'}
+                    ? 'Không có file phụ đề? Cho AI nghe trực tiếp video này để tự tạo phụ đề song ngữ:'
+                    : 'No subtitle file? Let AI listen directly to generate dual subtitles:'}
                 </p>
-                <p className="text-[11px] text-pink-700/80 truncate">
-                  {cues.length > 0 && activeMode === 'local'
-                    ? `${cues.length} ${locale === 'vi' ? 'dòng phụ đề đã nạp' : 'lines loaded'}`
+                <button
+                  type="button"
+                  disabled={transcribingLocal}
+                  onClick={() => void handleAutoTranscribeLocalVideo()}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-pink-600 to-indigo-600 hover:from-pink-700 hover:to-indigo-700 text-white px-4 py-2 text-xs font-extrabold shadow-sm transition disabled:opacity-50"
+                >
+                  {transcribingLocal ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" />
+                  )}
+                  {transcribingLocal
+                    ? locale === 'vi'
+                      ? 'AI đang nghe & tạo phụ đề...'
+                      : 'AI transcribing...'
                     : locale === 'vi'
-                      ? 'AI sẽ tự dịch sang tiếng Việt đồng bộ theo từng giây'
-                      : 'AI auto-translates into synced dual subtitles'}
+                      ? 'AI tự nghe & tạo phụ đề song ngữ'
+                      : 'AI Auto-Transcribe & Translate'}
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="rounded-2xl bg-gradient-to-br from-emerald-50/80 via-teal-50/50 to-indigo-50/60 border border-emerald-200/80 p-4 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <p className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                  <Radio className="h-4 w-4 text-emerald-600" />
+                  {locale === 'vi'
+                    ? 'Dịch phụ đề trực tiếp từ BẤT KỲ Tab video nào (TikTok, Facebook, Netflix, Anime, Phim web...)'
+                    : 'Live Dual Subtitles from ANY Browser Tab (TikTok, Facebook, Netflix, Anime...)'}
+                </p>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  {locale === 'vi'
+                    ? 'Mở video ở 1 tab khác trên Chrome/Edge → bấm nút bên phải → chọn tab đang phát video (nhớ bật "Chia sẻ âm thanh tab"). Hungeo sẽ nghe âm thanh và dịch phụ đề song ngữ ngay lập tức!'
+                    : 'Open any video in another Chrome/Edge tab → click Start → choose that tab with "Share tab audio" enabled.'}
                 </p>
               </div>
-              <input
-                type="file"
-                accept=".srt,.vtt,text/vtt"
-                onChange={(e) => void handleLocalSubtitleFile(e)}
-                className="hidden"
-              />
-            </label>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <select
+                  value={sourceLang}
+                  onChange={(e) =>
+                    setSourceLang(e.target.value as 'auto' | 'en' | 'zh' | 'ja')
+                  }
+                  disabled={liveTabActive}
+                  className="rounded-full border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700"
+                >
+                  <option value="auto">🌐 Auto</option>
+                  <option value="en">🇺🇸 Anh</option>
+                  <option value="zh">🇨🇳 Trung</option>
+                  <option value="ja">🇯🇵 Nhật</option>
+                </select>
+
+                {!liveTabActive ? (
+                  <button
+                    type="button"
+                    onClick={() => void startLiveTabTranslation()}
+                    className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white px-5 py-2.5 text-xs font-extrabold shadow-md transition"
+                  >
+                    <Headphones className="h-4 w-4" />
+                    {locale === 'vi'
+                      ? 'Chọn Tab & Dịch ngay'
+                      : 'Pick Tab & Translate'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={stopLiveTabTranslation}
+                    className="inline-flex items-center gap-2 rounded-full bg-rose-600 hover:bg-rose-700 text-white px-5 py-2.5 text-xs font-extrabold shadow-md transition"
+                  >
+                    <Square className="h-3.5 w-3.5 fill-white" />
+                    {locale === 'vi' ? 'Dừng dịch Tab' : 'Stop Live Tab'}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {liveTabError && (
+              <p className="text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+                {liveTabError}
+              </p>
+            )}
+
+            {/* Live Tab Current Dual Subtitle Box */}
+            {(liveTabActive || liveTabCues.length > 0) && (
+              <div className="space-y-3 pt-1">
+                <div className="rounded-2xl bg-slate-950 text-center px-5 py-5 min-h-[116px] flex flex-col items-center justify-center gap-2 border border-slate-800 shadow-inner">
+                  {liveTabCues.length > 0 ? (
+                    <>
+                      <p className="text-base sm:text-xl font-extrabold text-white leading-relaxed">
+                        <ClickableText
+                          text={liveTabCues[liveTabCues.length - 1].text}
+                          language={detectedLang}
+                          contextSentence={liveTabCues[liveTabCues.length - 1].text}
+                          wordClassName="hover:bg-pink-500/35 hover:text-pink-200"
+                        />
+                      </p>
+                      <p className="text-sm sm:text-base font-medium text-amber-300">
+                        {liveTabCues[liveTabCues.length - 1].translationVi}
+                      </p>
+                    </>
+                  ) : (
+                    <p className="text-xs text-slate-400 flex items-center gap-2">
+                      <Loader2 className="h-4 w-4 animate-spin text-emerald-400" />
+                      {locale === 'vi'
+                        ? 'Đang lắng nghe âm thanh từ Tab bạn chọn... Hãy bấm Phát video ở tab đó!'
+                        : 'Listening to selected tab audio... Press Play on your video!'}
+                    </p>
+                  )}
+                  {liveTabActive && liveTabProcessing && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 text-emerald-300 px-2.5 py-0.5 text-[10px] font-bold">
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                      {locale === 'vi' ? 'Đang dịch nhịp mới...' : 'Translating...'}
+                    </span>
+                  )}
+                </div>
+
+                {liveTabCues.length > 0 && (
+                  <div className="rounded-2xl bg-white border border-slate-200 p-3 space-y-2 max-h-72 overflow-y-auto">
+                    <div className="flex items-center justify-between text-xs font-extrabold text-slate-700 px-1">
+                      <span>
+                        {locale === 'vi'
+                          ? `Lịch sử câu vừa dịch (${liveTabCues.length} câu — nhấn vào từ để tra nghĩa)`
+                          : `Live Transcript (${liveTabCues.length})`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setLiveTabCues([])}
+                        className="text-[11px] font-bold text-slate-400 hover:text-rose-600"
+                      >
+                        {locale === 'vi' ? 'Xóa danh sách' : 'Clear'}
+                      </button>
+                    </div>
+                    {[...liveTabCues].reverse().map((lc) => {
+                      const key = lc.text.trim().toLowerCase();
+                      const saved = Boolean(savedKeys[key]);
+                      return (
+                        <div
+                          key={lc.index}
+                          className="rounded-xl bg-slate-50 border border-slate-200/70 px-3 py-2 flex items-start justify-between gap-2"
+                        >
+                          <div className="space-y-0.5 min-w-0">
+                            <p className="text-xs sm:text-sm font-bold text-slate-900">
+                              <ClickableText
+                                text={lc.text}
+                                language={detectedLang}
+                                contextSentence={lc.text}
+                              />
+                            </p>
+                            {lc.translationVi && (
+                              <p className="text-xs text-slate-600">
+                                🇻🇳 {lc.translationVi}
+                              </p>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            disabled={saved || savingKey === key}
+                            onClick={() =>
+                              void handleSavePhraseToSrs({
+                                phrase: lc.text,
+                                translationVi: lc.translationVi || lc.text,
+                                usageNoteVi: 'Live Tab Video',
+                              })
+                            }
+                            className={`shrink-0 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                              saved
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-indigo-100 text-indigo-700 hover:bg-indigo-200'
+                            }`}
+                          >
+                            {saved ? 'SRS ✓' : '+ SRS'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Smart Bridge Card when user pastes a TikTok / Facebook / Netflix / external webpage link */}
+        {externalUrl && sourceMode === 'url' && (
+          <div className="rounded-2xl bg-gradient-to-r from-amber-50 via-pink-50/70 to-emerald-50 border border-amber-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1">
+              <p className="text-xs font-extrabold text-slate-900">
+                {videoTitle || externalUrl}
+              </p>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                {notice}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <a
+                href={externalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-full bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 px-3.5 py-2 text-xs font-bold"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                {locale === 'vi' ? '1. Mở link ở Tab mới' : '1. Open in New Tab'}
+              </a>
+              <button
+                type="button"
+                onClick={() => void startLiveTabTranslation()}
+                className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white px-4 py-2 text-xs font-extrabold shadow-sm"
+              >
+                <Headphones className="h-3.5 w-3.5" />
+                {locale === 'vi'
+                  ? '2. Dịch trực tiếp Tab đó'
+                  : '2. Live Translate That Tab'}
+              </button>
+            </div>
           </div>
         )}
 
@@ -845,7 +1340,7 @@ export function VideoLearnView({
         )}
 
         {/* Quick Preset Videos (when no video loaded yet, or compact chips) */}
-        {!activeMode && sourceMode === 'youtube' && (
+        {!activeMode && !externalUrl && sourceMode === 'url' && (
           <div className="space-y-2.5 pt-1">
             <p className="text-xs font-extrabold uppercase tracking-wide text-slate-500 flex items-center gap-1.5">
               <Sparkles className="h-3.5 w-3.5 text-pink-500" />
@@ -862,7 +1357,7 @@ export function VideoLearnView({
                   onClick={() => {
                     const url = `https://www.youtube.com/watch?v=${p.videoId}`;
                     setUrlInput(url);
-                    void handleLoadYoutube(url, p.lang);
+                    void handleLoadAnyVideoUrl(url, p.lang);
                   }}
                   className="group flex items-center gap-3 rounded-2xl border border-slate-200 hover:border-pink-300 hover:shadow-md bg-white p-2.5 text-left transition"
                 >
@@ -898,7 +1393,7 @@ export function VideoLearnView({
       </div>
 
       {/* Main Active Dual-Subtitle Player Layout */}
-      {activeMode && (
+      {activeMode && sourceMode !== 'live_tab' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Left Column: Video Player + Dual Subtitle Stage + Deep AI Explanation */}
           <div className="lg:col-span-7 space-y-4">

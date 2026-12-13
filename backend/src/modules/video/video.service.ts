@@ -5,8 +5,10 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
+  AnalyzeUniversalVideoUrlDto,
   ExplainVideoLineDto,
   FetchYoutubeSubtitlesDto,
+  TranscribeMediaAudioDto,
   TranslateSubtitlesDto,
 } from './dto/video.dto';
 
@@ -27,7 +29,10 @@ export interface VideoTrackMeta {
 }
 
 export interface FetchYoutubeVideoResponse {
-  videoId: string;
+  sourceType: 'youtube' | 'direct' | 'external_tab';
+  videoId?: string;
+  mediaUrl?: string;
+  externalUrl?: string;
   title: string;
   author: string;
   durationSeconds: number;
@@ -37,7 +42,14 @@ export interface FetchYoutubeVideoResponse {
   availableTracks: VideoTrackMeta[];
   cues: VideoSubtitleCue[];
   hasSubtitles: boolean;
+  subtitleSource?: 'youtube_cc' | 'gemini_audio' | 'none';
   notice?: string;
+}
+
+export interface TranscribeMediaAudioResponse {
+  detectedLanguage: VideoLanguage;
+  hasSpeech: boolean;
+  cues: VideoSubtitleCue[];
 }
 
 export interface VideoLineExplanation {
@@ -95,6 +107,36 @@ function trackDisplayName(track: YoutubeCaptionTrack): string {
   return track.languageCode;
 }
 
+function isSafePublicHttpUrl(rawUrl: string): URL | null {
+  try {
+    const parsed = new URL(
+      rawUrl.startsWith('http://') || rawUrl.startsWith('https://')
+        ? rawUrl
+        : `https://${rawUrl}`,
+    );
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '::1' ||
+      host === '0.0.0.0' ||
+      host.startsWith('10.') ||
+      host.startsWith('192.168.') ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+      host.startsWith('169.254.') ||
+      host.endsWith('.local')
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 @Injectable()
 export class VideoService {
   private readonly logger = new Logger(VideoService.name);
@@ -116,7 +158,10 @@ export class VideoService {
         const id = parsed.pathname.split('/').filter(Boolean)[0];
         return id && /^[a-zA-Z0-9_-]{11}$/.test(id) ? id : null;
       }
-      if (host.endsWith('youtube.com') || host.endsWith('youtube-nocookie.com')) {
+      if (
+        host.endsWith('youtube.com') ||
+        host.endsWith('youtube-nocookie.com')
+      ) {
         const vParam = parsed.searchParams.get('v');
         if (vParam && /^[a-zA-Z0-9_-]{11}$/.test(vParam)) return vParam;
 
@@ -133,14 +178,15 @@ export class VideoService {
       // Fallback regex below
     }
 
-    const match = trimmed.match(/(?:v=|\/)([a-zA-Z0-9_-]{11})(?:[?&/]|$)/);
+    const match = trimmed.match(
+      /(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/,
+    );
     return match ? match[1] : null;
   }
 
   private parseCaptionXml(xml: string): VideoSubtitleCue[] {
     const cues: VideoSubtitleCue[] = [];
 
-    // Format 3 timedtext: <p t="12645" d="1370">...</p>
     const pMatches = xml.matchAll(/<p\b([^>]*)>([\s\S]*?)<\/p>/gi);
     for (const m of pMatches) {
       const attrs = m[1] || '';
@@ -168,11 +214,8 @@ export class VideoService {
       });
     }
 
-    if (cues.length > 0) {
-      return cues;
-    }
+    if (cues.length > 0) return cues;
 
-    // Legacy transcript XML: <text start="12.6" dur="2.1">...</text>
     const textMatches = xml.matchAll(/<text\b([^>]*)>([\s\S]*?)<\/text>/gi);
     for (const m of textMatches) {
       const attrs = m[1] || '';
@@ -228,7 +271,6 @@ export class VideoService {
       }
     }
 
-    // Auto mode: prefer original non-ASR English / Japanese / Chinese track, else first track
     const preferredOrder = ['en', 'ja', 'zh'];
     for (const lang of preferredOrder) {
       const manual = tracks.find(
@@ -271,16 +313,24 @@ export class VideoService {
     });
   }
 
-  private async callGeminiJson<T>(prompt: string, timeoutMs = 15000): Promise<T> {
+  private async callGeminiPartsJson<T>(
+    parts: Array<Record<string, unknown>>,
+    timeoutMs = 25000,
+  ): Promise<T> {
     const apiKey = this.configService.get<string>('GEMINI_API_KEY')?.trim();
     if (!apiKey) {
       throw new Error('GEMINI_API_KEY is missing');
     }
     const configured =
       this.configService.get<string>('GEMINI_MODEL')?.trim() ||
-      'gemini-2.5-flash';
+      'gemini-3.5-flash-lite';
     const models = Array.from(
-      new Set([configured, 'gemini-2.5-flash-lite', 'gemini-2.5-flash']),
+      new Set([
+        configured,
+        'gemini-3.5-flash-lite',
+        'gemini-3.5-flash',
+        'gemini-3.1-flash-lite',
+      ]),
     );
 
     let lastErr: Error | null = null;
@@ -296,7 +346,7 @@ export class VideoService {
           headers: { 'Content-Type': 'application/json' },
           signal: controller.signal,
           body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
+            contents: [{ parts }],
             generationConfig: {
               responseMimeType: 'application/json',
               temperature: 0.2,
@@ -354,9 +404,178 @@ export class VideoService {
     return (data.responseData?.translatedText || '').trim();
   }
 
+  private async transcribeYoutubeDirectlyWithGemini(
+    videoId: string,
+    sourceLanguage: 'auto' | 'en' | 'zh' | 'ja',
+  ): Promise<{ detectedLanguage: VideoLanguage; cues: VideoSubtitleCue[] }> {
+    const langHint =
+      sourceLanguage === 'auto'
+        ? 'auto-detect the primary spoken language (en, zh, or ja)'
+        : sourceLanguage;
+
+    const parsed = await this.callGeminiPartsJson<{
+      detectedLanguage?: string;
+      cues?: Array<{
+        start?: number;
+        end?: number;
+        text?: string;
+        translationVi?: string;
+      }>;
+    }>(
+      [
+        {
+          fileData: {
+            fileUri: `https://www.youtube.com/watch?v=${videoId}`,
+          },
+        },
+        {
+          text: `Listen carefully to the spoken dialogue in this video and produce accurate, synced bilingual subtitles.
+- Source language hint: ${langHint}
+- Split into short, readable subtitle lines (1 sentence or natural clause per line, ~2 to 6 seconds each).
+- Provide accurate start and end timestamps in seconds.
+- Provide a natural, conversational Vietnamese translation ("translationVi") for every line.
+
+Return ONLY valid JSON:
+{
+  "detectedLanguage": "en" | "zh" | "ja",
+  "cues": [
+    { "start": 0.5, "end": 4.2, "text": "Original spoken line", "translationVi": "Bản dịch tiếng Việt tự nhiên" }
+  ]
+}`,
+        },
+      ],
+      45000,
+    );
+
+    const detectedLanguage = normalizeLanguageCode(
+      parsed.detectedLanguage ||
+        (sourceLanguage === 'auto' ? 'en' : sourceLanguage),
+    );
+    const cues: VideoSubtitleCue[] = Array.isArray(parsed.cues)
+      ? parsed.cues
+          .filter((c) => c && typeof c.text === 'string' && c.text.trim())
+          .map((c, idx) => {
+            const start = Math.max(0, Number(c.start) || 0);
+            const end = Math.max(start + 0.6, Number(c.end) || start + 3);
+            return {
+              index: idx,
+              start: Number(start.toFixed(2)),
+              end: Number(end.toFixed(2)),
+              text: String(c.text).trim(),
+              translationVi: (c.translationVi || '').trim(),
+            };
+          })
+      : [];
+
+    return { detectedLanguage, cues };
+  }
+
+  async transcribeMediaAudio(
+    dto: TranscribeMediaAudioDto,
+  ): Promise<TranscribeMediaAudioResponse> {
+    const cleanBase64 = (dto.audioBase64 || '')
+      .replace(/^data:[^,]+,/, '')
+      .replace(/\s+/g, '');
+    if (!cleanBase64) {
+      throw new BadRequestException('audioBase64 is required');
+    }
+
+    const mimeType =
+      (dto.mimeType || 'audio/webm').split(';')[0].trim() || 'audio/webm';
+    const mode = dto.mode || 'full';
+    const offset = Math.max(0, Number(dto.offsetSeconds) || 0);
+    const langHint =
+      dto.sourceLanguage && dto.sourceLanguage !== 'auto'
+        ? dto.sourceLanguage
+        : 'auto-detect (en, zh, or ja)';
+
+    const prompt =
+      mode === 'chunk'
+        ? `Listen to this short live video/audio clip (~4-6 seconds).
+If there is NO clear human speech (only silence, background noise, or pure instrumental music), return {"detectedLanguage":"en","hasSpeech":false,"cues":[]}.
+Otherwise, transcribe the spoken sentence(s) accurately in their original language (hint: ${langHint}) and translate naturally into Vietnamese.
+Return ONLY valid JSON:
+{
+  "detectedLanguage": "en" | "zh" | "ja",
+  "hasSpeech": true,
+  "cues": [
+    { "start": 0, "end": 4.5, "text": "Spoken text in original language", "translationVi": "Bản dịch tiếng Việt tự nhiên" }
+  ]
+}`
+        : `Listen to this audio/video clip and generate synced bilingual subtitles with timestamps in seconds.
+- Language hint: ${langHint}
+- Split into natural readable subtitle lines (~2-6 seconds each).
+- Translate every line naturally into spoken Vietnamese ("translationVi").
+Return ONLY valid JSON:
+{
+  "detectedLanguage": "en" | "zh" | "ja",
+  "hasSpeech": true,
+  "cues": [
+    { "start": 0.0, "end": 3.5, "text": "Original spoken text", "translationVi": "Bản dịch tiếng Việt tự nhiên" }
+  ]
+}`;
+
+    const parsed = await this.callGeminiPartsJson<{
+      detectedLanguage?: string;
+      hasSpeech?: boolean;
+      cues?: Array<{
+        start?: number;
+        end?: number;
+        text?: string;
+        translationVi?: string;
+      }>;
+    }>(
+      [
+        {
+          inlineData: {
+            mimeType,
+            data: cleanBase64,
+          },
+        },
+        { text: prompt },
+      ],
+      mode === 'chunk' ? 14000 : 45000,
+    );
+
+    const detectedLanguage = normalizeLanguageCode(
+      parsed.detectedLanguage ||
+        (dto.sourceLanguage && dto.sourceLanguage !== 'auto'
+          ? dto.sourceLanguage
+          : 'en'),
+    );
+
+    const cues: VideoSubtitleCue[] = Array.isArray(parsed.cues)
+      ? parsed.cues
+          .filter((c) => c && typeof c.text === 'string' && c.text.trim())
+          .map((c, idx) => {
+            const start = Math.max(0, (Number(c.start) || 0) + offset);
+            const end = Math.max(
+              start + 0.6,
+              (Number(c.end) || (Number(c.start) || 0) + 3.5) + offset,
+            );
+            return {
+              index: idx,
+              start: Number(start.toFixed(2)),
+              end: Number(end.toFixed(2)),
+              text: String(c.text).trim(),
+              translationVi: (c.translationVi || '').trim(),
+            };
+          })
+      : [];
+
+    return {
+      detectedLanguage,
+      hasSpeech: parsed.hasSpeech !== false && cues.length > 0,
+      cues,
+    };
+  }
+
   async translateSubtitleBatch(
     dto: TranslateSubtitlesDto,
-  ): Promise<{ translations: Record<number, string>; provider: 'gemini' | 'fallback' }> {
+  ): Promise<{
+    translations: Record<number, string>;
+    provider: 'gemini' | 'fallback';
+  }> {
     const lines = (dto.lines ?? [])
       .map((l) => ({ index: l.index, text: (l.text || '').trim() }))
       .filter((l) => l.text.length > 0)
@@ -368,7 +587,9 @@ export class VideoService {
 
     const srcLang = dto.sourceLanguage || 'en';
     const targetLabel =
-      dto.targetLanguage === 'en' ? 'natural English' : 'natural spoken Vietnamese';
+      dto.targetLanguage === 'en'
+        ? 'natural English'
+        : 'natural spoken Vietnamese';
 
     const prompt = `You are a professional subtitle translator for language learners.
 Translate each video subtitle line below into concise, natural ${targetLabel} that fits the continuous flow of the video conversation.
@@ -379,7 +600,10 @@ Lines:
 ${JSON.stringify(lines)}`;
 
     try {
-      const parsed = await this.callGeminiJson<Record<string, string>>(prompt, 16000);
+      const parsed = await this.callGeminiPartsJson<Record<string, string>>(
+        [{ text: prompt }],
+        16000,
+      );
       const translations: Record<number, string> = {};
       for (const line of lines) {
         const translated = parsed[String(line.index)];
@@ -396,7 +620,6 @@ ${JSON.stringify(lines)}`;
       );
     }
 
-    // Lightweight fallback
     const translations: Record<number, string> = {};
     for (const line of lines.slice(0, 15)) {
       const vi = await this.translateViaMyMemory(line.text, srcLang).catch(
@@ -418,7 +641,7 @@ ${JSON.stringify(lines)}`;
     }
 
     const sourceLanguage = dto.sourceLanguage || 'auto';
-    const cacheKey = `${videoId}:${sourceLanguage}`;
+    const cacheKey = `yt:${videoId}:${sourceLanguage}`;
     const cached = this.videoCache.get(cacheKey);
     if (cached) {
       return cached;
@@ -430,7 +653,6 @@ ${JSON.stringify(lines)}`;
     let thumbnailUrl = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
     let tracks: YoutubeCaptionTrack[] = [];
 
-    // 1. Primary: YouTube InnerTube Android Player API
     try {
       const playerRes = await fetch(
         'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',
@@ -492,7 +714,6 @@ ${JSON.stringify(lines)}`;
       );
     }
 
-    // 2. Fallback: oEmbed for metadata if title missing
     if (title === `YouTube Video (${videoId})`) {
       try {
         const oembed = await fetch(
@@ -520,96 +741,122 @@ ${JSON.stringify(lines)}`;
     }));
 
     const selected = this.pickBestCaptionTrack(tracks, sourceLanguage);
-    if (!selected) {
-      return {
-        videoId,
-        title,
-        author,
-        durationSeconds,
-        thumbnailUrl,
-        detectedLanguage: sourceLanguage === 'auto' ? 'en' : sourceLanguage,
-        selectedTrack: null,
-        availableTracks,
-        cues: [],
-        hasSubtitles: false,
-        notice:
-          'Video này chưa bật phụ đề (CC) trên YouTube. Bạn vẫn có thể xem video hoặc tải file phụ đề .srt/.vtt từ máy vào để dịch song ngữ!',
-      };
-    }
-
     let cues: VideoSubtitleCue[] = [];
-    try {
-      const capRes = await fetch(selected.baseUrl);
-      if (capRes.ok) {
-        const xml = await capRes.text();
-        cues = this.parseCaptionXml(xml);
-      }
-    } catch (err) {
-      this.logger.warn(
-        `Caption XML fetch failed for ${videoId}: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
+    let detectedLanguage: VideoLanguage =
+      sourceLanguage === 'auto' ? 'en' : sourceLanguage;
+    let subtitleSource: 'youtube_cc' | 'gemini_audio' | 'none' = 'none';
 
-    const detectedLanguage = normalizeLanguageCode(selected.languageCode);
-
-    // Try aligning YouTube's built-in Vietnamese track if available (instant & covers whole video!)
-    const viTrack = tracks.find((t) =>
-      (t.languageCode || '').toLowerCase().startsWith('vi'),
-    );
-    let hasViTranslations = false;
-    if (viTrack && cues.length > 0) {
+    if (selected) {
+      detectedLanguage = normalizeLanguageCode(selected.languageCode);
       try {
-        const viRes = await fetch(viTrack.baseUrl);
-        if (viRes.ok) {
-          const viXml = await viRes.text();
-          const viCues = this.parseCaptionXml(viXml);
-          if (viCues.length > 0) {
-            cues = this.alignOfficialViSubtitles(cues, viCues);
-            hasViTranslations = cues.some((c) => Boolean(c.translationVi));
+        const capRes = await fetch(selected.baseUrl);
+        if (capRes.ok) {
+          const xml = await capRes.text();
+          cues = this.parseCaptionXml(xml);
+          if (cues.length > 0) {
+            subtitleSource = 'youtube_cc';
           }
         }
-      } catch {
-        // Fall through to Gemini translation
+      } catch (err) {
+        this.logger.warn(
+          `Caption XML fetch failed for ${videoId}: ${err instanceof Error ? err.message : String(err)}`,
+        );
       }
     }
 
-    // If no built-in VI track, translate the first 30 lines immediately with Gemini so dual-sub starts fast!
-    if (!hasViTranslations && cues.length > 0) {
-      const firstBatch = cues.slice(0, 30).map((c) => ({
-        index: c.index,
-        text: c.text,
-      }));
-      const translated = await this.translateSubtitleBatch({
-        lines: firstBatch,
-        sourceLanguage: detectedLanguage,
-        targetLanguage: 'vi',
-      });
-      cues = cues.map((c) =>
-        translated.translations[c.index]
-          ? { ...c, translationVi: translated.translations[c.index] }
-          : c,
+    // If YouTube captions are disabled/missing, let Gemini LISTEN directly to the YouTube video!
+    if (cues.length === 0) {
+      try {
+        this.logger.log(
+          `No YouTube CC for ${videoId} — falling back to direct Gemini audio transcription`,
+        );
+        const aiResult = await this.transcribeYoutubeDirectlyWithGemini(
+          videoId,
+          sourceLanguage,
+        );
+        if (aiResult.cues.length > 0) {
+          cues = aiResult.cues;
+          detectedLanguage = aiResult.detectedLanguage;
+          subtitleSource = 'gemini_audio';
+        }
+      } catch (err) {
+        this.logger.warn(
+          `Gemini direct YouTube transcription failed for ${videoId}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+
+    // Align built-in VI captions or translate first 30 cues if needed
+    if (cues.length > 0 && subtitleSource === 'youtube_cc') {
+      const viTrack = tracks.find((t) =>
+        (t.languageCode || '').toLowerCase().startsWith('vi'),
       );
+      let hasViTranslations = false;
+      if (viTrack) {
+        try {
+          const viRes = await fetch(viTrack.baseUrl);
+          if (viRes.ok) {
+            const viXml = await viRes.text();
+            const viCues = this.parseCaptionXml(viXml);
+            if (viCues.length > 0) {
+              cues = this.alignOfficialViSubtitles(cues, viCues);
+              hasViTranslations = cues.some((c) => Boolean(c.translationVi));
+            }
+          }
+        } catch {
+          // ignore
+        }
+      }
+
+      if (!hasViTranslations) {
+        const firstBatch = cues.slice(0, 30).map((c) => ({
+          index: c.index,
+          text: c.text,
+        }));
+        const translated = await this.translateSubtitleBatch({
+          lines: firstBatch,
+          sourceLanguage: detectedLanguage,
+          targetLanguage: 'vi',
+        });
+        cues = cues.map((c) =>
+          translated.translations[c.index]
+            ? { ...c, translationVi: translated.translations[c.index] }
+            : c,
+        );
+      }
     }
 
     const result: FetchYoutubeVideoResponse = {
+      sourceType: 'youtube',
       videoId,
       title,
       author,
       durationSeconds,
       thumbnailUrl,
       detectedLanguage,
-      selectedTrack: {
-        languageCode: selected.languageCode,
-        name: trackDisplayName(selected),
-        isAutoGenerated: selected.kind === 'asr',
-      },
+      selectedTrack: selected
+        ? {
+            languageCode: selected.languageCode,
+            name: trackDisplayName(selected),
+            isAutoGenerated: selected.kind === 'asr',
+          }
+        : subtitleSource === 'gemini_audio'
+          ? {
+              languageCode: detectedLanguage,
+              name: 'AI tự nghe & tạo phụ đề song ngữ',
+              isAutoGenerated: true,
+            }
+          : null,
       availableTracks,
       cues,
       hasSubtitles: cues.length > 0,
+      subtitleSource,
       notice:
         cues.length === 0
-          ? 'Không đọc được nội dung phụ đề từ video này. Bạn có thể tải thêm file .srt/.vtt để học song ngữ.'
-          : undefined,
+          ? 'Video YouTube này không có phụ đề công khai hoặc đang hạn chế truy cập. Bạn vẫn có thể xem video hoặc dùng chế độ "🎧 Dịch trực tiếp Tab đang xem"!'
+          : subtitleSource === 'gemini_audio'
+            ? 'Video gốc không có phụ đề CC — AI đã tự nghe trực tiếp âm thanh và tạo phụ đề song ngữ cho bạn!'
+            : undefined,
     };
 
     if (cues.length > 0) {
@@ -621,6 +868,182 @@ ${JSON.stringify(lines)}`;
     }
 
     return result;
+  }
+
+  async analyzeUniversalUrl(
+    dto: AnalyzeUniversalVideoUrlDto,
+  ): Promise<FetchYoutubeVideoResponse> {
+    const raw = (dto.url || '').trim();
+    if (!raw) {
+      throw new BadRequestException('Vui lòng nhập đường link video.');
+    }
+
+    // 1. YouTube (watch, shorts, youtu.be, embed)
+    if (this.extractYoutubeVideoId(raw)) {
+      return this.fetchYoutubeSubtitles({
+        url: raw,
+        sourceLanguage: dto.sourceLanguage,
+      });
+    }
+
+    const parsedUrl = isSafePublicHttpUrl(raw);
+    if (!parsedUrl) {
+      throw new BadRequestException(
+        'Đường link không hợp lệ. Vui lòng dán link công khai bắt đầu bằng https://',
+      );
+    }
+
+    const cleanUrl = parsedUrl.toString();
+    const pathname = parsedUrl.pathname.toLowerCase();
+    const isDirectExt = /\.(mp4|webm|mov|m4v|mp3|wav|ogg|m4a)$/.test(pathname);
+    let resolvedMediaUrl: string | null = isDirectExt ? cleanUrl : null;
+    let resolvedMime = pathname.endsWith('.webm')
+      ? 'video/webm'
+      : pathname.endsWith('.mp3')
+        ? 'audio/mpeg'
+        : 'video/mp4';
+    let pageTitle = decodeURIComponent(
+      pathname.split('/').filter(Boolean).pop() || parsedUrl.hostname,
+    );
+
+    // 2. Inspect URL headers or open-graph og:video meta tag for non-YouTube pages
+    if (!resolvedMediaUrl) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 7000);
+      try {
+        const res = await fetch(cleanUrl, {
+          method: 'GET',
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+            Accept: 'text/html,video/*,audio/*,*/*',
+          },
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (ct.startsWith('video/') || ct.startsWith('audio/')) {
+          resolvedMediaUrl = cleanUrl;
+          resolvedMime = ct.split(';')[0].trim();
+        } else if (ct.includes('text/html')) {
+          const html = (await res.text()).slice(0, 120000);
+          const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+          if (titleMatch?.[1]) {
+            pageTitle = decodeHtmlEntities(titleMatch[1].trim());
+          }
+          const ogVideo =
+            html.match(
+              /<meta[^>]+property=["']og:video(?::secure_url|:url)?["'][^>]+content=["']([^"']+)["']/i,
+            )?.[1] ||
+            html.match(
+              /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:video(?::secure_url|:url)?["']/i,
+            )?.[1];
+          if (ogVideo && /\.(mp4|webm|mov)(\?|$)/i.test(ogVideo)) {
+            const safeOg = isSafePublicHttpUrl(decodeHtmlEntities(ogVideo));
+            if (safeOg) {
+              resolvedMediaUrl = safeOg.toString();
+            }
+          }
+        }
+      } catch {
+        clearTimeout(timer);
+      }
+    }
+
+    // 3. Direct media URL -> download up to 11MB for automatic AI transcription!
+    if (resolvedMediaUrl) {
+      const MAX_BYTES = 11 * 1024 * 1024;
+      let cues: VideoSubtitleCue[] = [];
+      let detectedLanguage: VideoLanguage =
+        dto.sourceLanguage && dto.sourceLanguage !== 'auto'
+          ? dto.sourceLanguage
+          : 'en';
+      let notice: string | undefined;
+
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 15000);
+        const mediaRes = await fetch(resolvedMediaUrl, {
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+
+        const contentLen = Number(mediaRes.headers.get('content-length') || 0);
+        const ct = (mediaRes.headers.get('content-type') || resolvedMime)
+          .split(';')[0]
+          .trim();
+
+        if (contentLen > MAX_BYTES) {
+          notice =
+            'Video trực tiếp này có dung lượng lớn (>11MB). Video đã sẵn sàng phát — bạn có thể bấm "🎧 Dịch trực tiếp Tab" hoặc tải file .srt để xem phụ đề song ngữ!';
+        } else if (mediaRes.ok) {
+          const buf = Buffer.from(await mediaRes.arrayBuffer());
+          if (buf.length > 0 && buf.length <= MAX_BYTES) {
+            const transcribed = await this.transcribeMediaAudio({
+              audioBase64: buf.toString('base64'),
+              mimeType: ct,
+              sourceLanguage: dto.sourceLanguage || 'auto',
+              mode: 'full',
+            });
+            cues = transcribed.cues;
+            detectedLanguage = transcribed.detectedLanguage;
+          } else {
+            notice =
+              'Video có dung lượng lớn — video đã phát sẵn, hãy bấm "🎧 Dịch trực tiếp Tab" để AI nghe và dịch phụ đề theo thời gian thực!';
+          }
+        }
+      } catch (err) {
+        this.logger.warn(
+          `Direct media transcription skipped for ${resolvedMediaUrl}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        notice =
+          'Đã mở link video trực tiếp! Nếu chưa tự tạo được phụ đề, bạn có thể bấm "🎧 Dịch trực tiếp Tab" để AI nghe và dịch ngay khi phát.';
+      }
+
+      return {
+        sourceType: 'direct',
+        mediaUrl: resolvedMediaUrl,
+        title: pageTitle,
+        author: parsedUrl.hostname,
+        durationSeconds: 0,
+        thumbnailUrl: '',
+        detectedLanguage,
+        selectedTrack:
+          cues.length > 0
+            ? {
+                languageCode: detectedLanguage,
+                name: 'AI tự nghe & tạo phụ đề song ngữ',
+                isAutoGenerated: true,
+              }
+            : null,
+        availableTracks: [],
+        cues,
+        hasSubtitles: cues.length > 0,
+        subtitleSource: cues.length > 0 ? 'gemini_audio' : 'none',
+        notice,
+      };
+    }
+
+    // 4. Protected web platforms (TikTok, Facebook, Instagram, Netflix, Bilibili, Anime sites...)
+    return {
+      sourceType: 'external_tab',
+      externalUrl: cleanUrl,
+      title: pageTitle,
+      author: parsedUrl.hostname,
+      durationSeconds: 0,
+      thumbnailUrl: '',
+      detectedLanguage:
+        dto.sourceLanguage && dto.sourceLanguage !== 'auto'
+          ? dto.sourceLanguage
+          : 'en',
+      selectedTrack: null,
+      availableTracks: [],
+      cues: [],
+      hasSubtitles: false,
+      subtitleSource: 'none',
+      notice: `Trang "${parsedUrl.hostname}" chặn nhúng/tải video trực tiếp. Bấm "Mở link ở tab mới" rồi bấm "🎧 Bắt đầu dịch trực tiếp Tab" ngay bên dưới để Hungeo nghe và dịch phụ đề song ngữ real-time cho video này!`,
+    };
   }
 
   async explainVideoLine(
@@ -658,10 +1081,9 @@ Return ONLY valid JSON matching this exact structure (explanations in ${feedback
 Include 2 to 4 items in "keyVocab".`;
 
     try {
-      const parsed = await this.callGeminiJson<Partial<VideoLineExplanation>>(
-        prompt,
-        12000,
-      );
+      const parsed = await this.callGeminiPartsJson<
+        Partial<VideoLineExplanation>
+      >([{ text: prompt }], 12000);
       return {
         sentence,
         naturalTranslationVi: (parsed.naturalTranslationVi || '').trim(),
@@ -669,7 +1091,9 @@ Include 2 to 4 items in "keyVocab".`;
         grammarNoteVi: (parsed.grammarNoteVi || '').trim(),
         keyVocab: Array.isArray(parsed.keyVocab)
           ? parsed.keyVocab
-              .filter((v) => v && typeof v.phrase === 'string' && v.phrase.trim())
+              .filter(
+                (v) => v && typeof v.phrase === 'string' && v.phrase.trim(),
+              )
               .slice(0, 4)
               .map((v) => ({
                 phrase: v.phrase.trim(),
@@ -680,9 +1104,10 @@ Include 2 to 4 items in "keyVocab".`;
           : [],
       };
     } catch {
-      const fallbackVi = await this.translateViaMyMemory(sentence, srcLang).catch(
-        () => '',
-      );
+      const fallbackVi = await this.translateViaMyMemory(
+        sentence,
+        srcLang,
+      ).catch(() => '');
       return {
         sentence,
         naturalTranslationVi: fallbackVi || sentence,

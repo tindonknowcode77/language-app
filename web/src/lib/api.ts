@@ -30,6 +30,7 @@ import type {
   SavedLiveSessionMessage,
   SpeechEvaluation,
   SrsDueCard,
+  TranscribeMediaAudioResponse,
   UserRole,
   VideoLineExplanation,
 } from './types';
@@ -792,6 +793,29 @@ export const api = {
     sourceLanguage?: 'auto' | 'en' | 'zh' | 'ja';
   }): Promise<FetchYoutubeVideoResponse> {
     return request<FetchYoutubeVideoResponse>('/video/youtube', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  analyzeUniversalVideoUrl(body: {
+    url: string;
+    sourceLanguage?: 'auto' | 'en' | 'zh' | 'ja';
+  }): Promise<FetchYoutubeVideoResponse> {
+    return request<FetchYoutubeVideoResponse>('/video/analyze-url', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  transcribeVideoAudio(body: {
+    audioBase64: string;
+    mimeType?: string;
+    sourceLanguage?: 'auto' | 'en' | 'zh' | 'ja';
+    offsetSeconds?: number;
+    mode?: 'full' | 'chunk';
+  }): Promise<TranscribeMediaAudioResponse> {
+    return request<TranscribeMediaAudioResponse>('/video/transcribe-audio', {
       method: 'POST',
       body: JSON.stringify(body),
     });
