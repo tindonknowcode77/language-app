@@ -8,6 +8,7 @@ interface GoogleSignInButtonProps {
   locale: Locale;
   onSuccess: (session: AuthSession) => void;
   onError: (message: string) => void;
+  showDivider?: boolean;
 }
 
 interface GoogleAccountsId {
@@ -41,6 +42,7 @@ export function GoogleSignInButton({
   locale,
   onSuccess,
   onError,
+  showDivider = false,
 }: GoogleSignInButtonProps) {
   const buttonRef = useRef<HTMLDivElement | null>(null);
   const [clientId, setClientId] = useState<string | null>(
@@ -131,40 +133,36 @@ export function GoogleSignInButton({
     document.head.appendChild(script);
   }, [clientId, onError, onSuccess]);
 
-  if (!configLoaded) {
+  if (!configLoaded || !clientId) {
     return null;
   }
 
-  if (!clientId) {
-    return (
-      <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3 text-xs text-slate-600">
-        <p className="font-semibold text-slate-700 mb-1">
-          {locale === 'vi'
-            ? 'Đăng nhập bằng Google chưa được kích hoạt'
-            : 'Google Sign-In is not configured yet'}
-        </p>
-        <p>
-          {locale === 'vi'
-            ? 'Điền GOOGLE_CLIENT_ID vào file backend/.env (Authorized JS Origin: http://localhost:3001) rồi tải lại trang để bật nút Google.'
-            : 'Set GOOGLE_CLIENT_ID in backend/.env (Authorized JS Origin: http://localhost:3001) and reload to enable Google Sign-In.'}
-        </p>
-      </div>
-    );
-  }
-
   return (
-    <div className="flex flex-col items-center gap-2">
-      <div
-        ref={buttonRef}
-        className={busy ? 'opacity-50 pointer-events-none' : ''}
-      />
-      {busy && (
-        <span className="text-xs text-slate-500">
-          {locale === 'vi'
-            ? 'Đang xác thực với Google...'
-            : 'Verifying with Google...'}
-        </span>
+    <div className="w-full flex flex-col items-center gap-4">
+      {showDivider && (
+        <div className="w-full flex items-center gap-3">
+          <div className="flex-1 h-px bg-slate-200/90" />
+          <span className="text-[11px] font-medium text-slate-400">
+            {locale === 'vi'
+              ? 'hoặc tiếp tục với Google'
+              : 'or continue with Google'}
+          </span>
+          <div className="flex-1 h-px bg-slate-200/90" />
+        </div>
       )}
+      <div className="flex flex-col items-center gap-2">
+        <div
+          ref={buttonRef}
+          className={busy ? 'opacity-50 pointer-events-none' : ''}
+        />
+        {busy && (
+          <span className="text-xs text-slate-500">
+            {locale === 'vi'
+              ? 'Đang xác thực với Google...'
+              : 'Verifying with Google...'}
+          </span>
+        )}
+      </div>
     </div>
   );
 }

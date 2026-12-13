@@ -197,23 +197,12 @@ export function AuthView({ locale, onAuthenticated }: AuthViewProps) {
           </Button>
         </form>
 
-        <div className="w-full flex items-center gap-3">
-          <div className="flex-1 h-px bg-slate-200/90" />
-          <span className="text-[11px] font-medium text-slate-400">
-            {locale === 'vi'
-              ? 'hoặc tiếp tục với Google'
-              : 'or continue with Google'}
-          </span>
-          <div className="flex-1 h-px bg-slate-200/90" />
-        </div>
-
-        <div className="w-full">
-          <GoogleSignInButton
-            locale={locale}
-            onSuccess={onAuthenticated}
-            onError={(msg) => setError(msg)}
-          />
-        </div>
+        <GoogleSignInButton
+          locale={locale}
+          showDivider
+          onSuccess={onAuthenticated}
+          onError={(msg) => setError(msg)}
+        />
       </div>
     </div>
   );
