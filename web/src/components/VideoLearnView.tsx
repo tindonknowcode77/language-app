@@ -1482,36 +1482,37 @@ export function VideoLearnView({
               </p>
             )}
 
-            {/* Live Tab Current Dual Subtitle Box */}
+            {/* Live Tab Current Dual Subtitle (Text-Only, No Heavy Box!) */}
             {(liveTabActive || liveTabCues.length > 0) && (
-              <div className="space-y-3 pt-1">
-                <div className="rounded-2xl bg-slate-950 text-center px-5 py-5 min-h-[116px] flex flex-col items-center justify-center gap-2 border border-slate-800 shadow-inner">
+              <div className="space-y-3 pt-2">
+                <div className="text-center px-3 py-3 min-h-[76px] flex flex-col items-center justify-center gap-1.5">
                   {liveTabCues.length > 0 ? (
                     <>
-                      <p className="text-base sm:text-xl font-extrabold text-white leading-relaxed">
+                      <p className="text-lg sm:text-2xl font-extrabold text-slate-900 leading-snug">
                         <ClickableText
                           text={liveTabCues[liveTabCues.length - 1].text}
                           language={detectedLang}
                           contextSentence={liveTabCues[liveTabCues.length - 1].text}
-                          wordClassName="hover:bg-pink-500/35 hover:text-pink-200"
                         />
                       </p>
-                      <p className="text-sm sm:text-base font-medium text-amber-300">
-                        {liveTabCues[liveTabCues.length - 1].translationVi}
-                      </p>
+                      {showViSub && (
+                        <p className="text-base sm:text-lg font-semibold text-pink-700 leading-snug">
+                          {liveTabCues[liveTabCues.length - 1].translationVi}
+                        </p>
+                      )}
                     </>
                   ) : (
-                    <p className="text-xs text-slate-400 flex items-center gap-2">
-                      <Loader2 className="h-4 w-4 animate-spin text-emerald-400" />
+                    <p className="text-xs text-slate-500 flex items-center gap-2">
+                      <Loader2 className="h-4 w-4 animate-spin text-emerald-500" />
                       {locale === 'vi'
                         ? 'Đang lắng nghe âm thanh từ Tab bạn chọn... Hãy bấm Phát video ở tab đó!'
                         : 'Listening to selected tab audio... Press Play on your video!'}
                     </p>
                   )}
                   {liveTabActive && liveTabProcessing && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 text-emerald-300 px-2.5 py-0.5 text-[10px] font-bold">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600">
                       <Loader2 className="h-3 w-3 animate-spin" />
-                      {locale === 'vi' ? 'Đang dịch nhịp mới...' : 'Translating...'}
+                      {locale === 'vi' ? 'Đang dịch...' : 'Translating...'}
                     </span>
                   )}
                 </div>
@@ -1747,94 +1748,85 @@ export function VideoLearnView({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Left Column: Video Player + Dual Subtitle Stage + Deep AI Explanation */}
           <div className="lg:col-span-7 space-y-4">
-            {/* Video Frame */}
-            <div className="rounded-3xl bg-slate-950 overflow-hidden shadow-xl border border-slate-800">
-              <div className="aspect-video w-full relative bg-black">
-                {activeMode === 'youtube' ? (
-                  <div
-                    ref={ytContainerRef}
-                    className="absolute inset-0 w-full h-full"
-                  />
-                ) : (
-                  localVideoUrl && (
-                    <video
-                      ref={localVideoRef}
-                      src={localVideoUrl}
-                      controls
-                      onPlay={() => setIsPlaying(true)}
-                      onPause={() => setIsPlaying(false)}
-                      onTimeUpdate={(e) => {
-                        const t = e.currentTarget.currentTime;
-                        setCurrentTime(t);
+            {/* Video Frame with Text-Only Transparent Cinema Subtitles (No Background Box!) */}
+            <div className="space-y-2.5">
+              <div className="rounded-3xl bg-black overflow-hidden shadow-xl">
+                <div className="aspect-video w-full relative bg-black">
+                  {activeMode === 'youtube' ? (
+                    <div
+                      ref={ytContainerRef}
+                      className="absolute inset-0 w-full h-full"
+                    />
+                  ) : (
+                    localVideoUrl && (
+                      <video
+                        ref={localVideoRef}
+                        src={localVideoUrl}
+                        controls
+                        onPlay={() => setIsPlaying(true)}
+                        onPause={() => setIsPlaying(false)}
+                        onTimeUpdate={(e) => {
+                          const t = e.currentTarget.currentTime;
+                          setCurrentTime(t);
+                          if (
+                            loopSentenceRef.current &&
+                            activeCueRef.current &&
+                            t >= activeCueRef.current.end - 0.05
+                          ) {
+                            e.currentTarget.currentTime =
+                              activeCueRef.current.start;
+                          }
+                        }}
+                        className="w-full h-full object-contain"
+                      />
+                    )
+                  )}
+
+                  {/* Pure Text-Only Subtitle Overlay right over video (no background box, crisp cinema outline!) */}
+                  {activeCue && (
+                    <div
+                      onMouseDownCapture={(e) => {
+                        const target = e.target as HTMLElement | null;
                         if (
-                          loopSentenceRef.current &&
-                          activeCueRef.current &&
-                          t >= activeCueRef.current.end - 0.05
+                          autoPauseOnWord &&
+                          target?.closest('[data-clickable-word="true"]')
                         ) {
-                          e.currentTarget.currentTime =
-                            activeCueRef.current.start;
+                          pausePlayback();
                         }
                       }}
-                      className="w-full h-full object-contain"
-                    />
-                  )
-                )}
-              </div>
-
-              {/* Dual Subtitle Overlay Stage right below video */}
-              <div
-                onMouseDownCapture={(e) => {
-                  const target = e.target as HTMLElement | null;
-                  if (
-                    autoPauseOnWord &&
-                    target?.closest('[data-clickable-word="true"]')
-                  ) {
-                    pausePlayback();
-                  }
-                }}
-                className="bg-slate-950 px-5 py-4 min-h-[112px] flex flex-col items-center justify-center text-center gap-2 border-t border-slate-800"
-              >
-                {activeCue ? (
-                  <>
-                    <p className="text-base sm:text-lg font-extrabold text-white leading-relaxed">
-                      <ClickableText
-                        text={activeCue.text}
-                        language={detectedLang}
-                        contextSentence={activeCue.text}
-                        wordClassName="hover:bg-pink-500/35 hover:text-pink-200"
-                      />
-                    </p>
-                    {showViSub && (
-                      <p className="text-sm font-medium text-amber-300/95 leading-snug">
-                        {activeCue.translationVi ? (
-                          activeCue.translationVi
-                        ) : (
-                          <span className="inline-flex items-center gap-1.5 text-xs text-slate-400">
-                            <Loader2 className="h-3 w-3 animate-spin" />
-                            {locale === 'vi'
-                              ? 'Đang dịch câu này...'
-                              : 'Translating...'}
-                          </span>
-                        )}
+                      className="pointer-events-none absolute inset-x-3 bottom-11 sm:bottom-12 z-20 flex flex-col items-center justify-end text-center gap-1"
+                    >
+                      <p
+                        className="pointer-events-auto text-base sm:text-xl font-extrabold text-white leading-snug max-w-[95%]"
+                        style={{
+                          textShadow:
+                            '0 2px 6px rgba(0,0,0,0.95), 0 0 3px rgba(0,0,0,0.95), 1px 1px 0 rgba(0,0,0,0.9), -1px -1px 0 rgba(0,0,0,0.9)',
+                        }}
+                      >
+                        <ClickableText
+                          text={activeCue.text}
+                          language={detectedLang}
+                          contextSentence={activeCue.text}
+                          wordClassName="hover:bg-transparent hover:text-pink-300 hover:underline"
+                        />
                       </p>
-                    )}
-                  </>
-                ) : (
-                  <p className="text-xs text-slate-400">
-                    {cues.length > 0
-                      ? locale === 'vi'
-                        ? 'Bấm Phát video — phụ đề song ngữ sẽ chạy đồng bộ ở đây (nhấn vào bất kỳ từ nào để tra nghĩa ngay!)'
-                        : 'Press Play — dual subtitles will sync here (tap any word for instant meaning!)'
-                      : notice ||
-                        (locale === 'vi'
-                          ? 'Chưa có phụ đề cho video này.'
-                          : 'No subtitles loaded yet.')}
-                  </p>
-                )}
-              </div>
+                      {showViSub && activeCue.translationVi && (
+                        <p
+                          className="pointer-events-auto text-sm sm:text-lg font-bold text-amber-300 leading-snug max-w-[95%]"
+                          style={{
+                            textShadow:
+                              '0 2px 6px rgba(0,0,0,0.95), 0 0 3px rgba(0,0,0,0.95), 1px 1px 0 rgba(0,0,0,0.9), -1px -1px 0 rgba(0,0,0,0.9)',
+                          }}
+                        >
+                          {activeCue.translationVi}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
 
-              {/* Learning Controls Toolbar */}
-              <div className="bg-slate-900 px-4 py-2.5 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+                {/* Learning Controls Toolbar */}
+                <div className="bg-slate-900 px-4 py-2.5 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
@@ -1926,6 +1918,7 @@ export function VideoLearnView({
                     ))}
                   </div>
                 </div>
+              </div>
               </div>
             </div>
 
@@ -2338,25 +2331,24 @@ export function VideoLearnView({
                   height: '100vh',
                   width: '100vw',
                   boxSizing: 'border-box',
-                  background:
-                    'linear-gradient(135deg, #0f172a 0%, #1e1b4b 100%)',
+                  background: '#000000',
                   color: '#ffffff',
                   display: 'flex',
                   flexDirection: 'column',
                   justifyContent: 'space-between',
-                  padding: '10px 14px',
-                  border: '1px solid rgba(236,72,153,0.35)',
+                  padding: '8px 14px',
                 }}
               >
-                {/* Mini Top Bar */}
+                {/* Minimal subtle top controls */}
                 <div
                   style={{
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
                     gap: '8px',
-                    fontSize: '11px',
-                    color: '#cbd5e1',
+                    fontSize: '10px',
+                    color: '#94a3b8',
+                    opacity: 0.75,
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 800 }}>
