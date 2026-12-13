@@ -23,7 +23,7 @@ import {
 import { PigCoachMascot, type PigMood } from '@/components/PigCoachMascot';
 import { PostCallSummaryCard } from '@/components/PostCallSummaryCard';
 import { ClickableText } from '@/components/WordLookupProvider';
-import { api } from '@/lib/api';
+import { api, getApiBaseUrl } from '@/lib/api';
 import type {
   CallSummaryReport,
   Locale,
@@ -124,10 +124,20 @@ function formatDateTime(iso: string): string {
 
 function getWsProxyUrl(): string {
   const explicit = process.env.NEXT_PUBLIC_WS_PROXY_URL?.trim();
-  if (explicit) return explicit;
+  const isBrowserProd =
+    typeof window !== 'undefined' &&
+    window.location.hostname !== 'localhost' &&
+    window.location.hostname !== '127.0.0.1';
 
-  const apiUrl =
-    process.env.NEXT_PUBLIC_API_URL?.trim() || 'http://localhost:3000/api';
+  if (
+    explicit &&
+    (!isBrowserProd ||
+      !/^wss?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(explicit))
+  ) {
+    return explicit;
+  }
+
+  const apiUrl = getApiBaseUrl();
   try {
     const parsed = new URL(apiUrl);
     const wsProtocol = parsed.protocol === 'https:' ? 'wss:' : 'ws:';

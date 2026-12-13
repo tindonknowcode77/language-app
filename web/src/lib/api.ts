@@ -36,12 +36,25 @@ import type {
   VideoTranslationStyle,
 } from './types';
 
-function getApiBaseUrl(): string {
-  const url = process.env.NEXT_PUBLIC_API_URL;
-  if (!url) {
-    throw new Error('NEXT_PUBLIC_API_URL is not configured in .env.local');
+const DEFAULT_PROD_API_URL = 'https://language-app-qb9g.onrender.com/api';
+
+export function getApiBaseUrl(): string {
+  const envUrl = process.env.NEXT_PUBLIC_API_URL?.trim();
+  const isBrowserProd =
+    typeof window !== 'undefined' &&
+    window.location.hostname !== 'localhost' &&
+    window.location.hostname !== '127.0.0.1';
+
+  if (isBrowserProd) {
+    if (
+      !envUrl ||
+      /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(envUrl)
+    ) {
+      return DEFAULT_PROD_API_URL;
+    }
   }
-  return url.replace(/\/+$/, '');
+
+  return (envUrl || 'http://localhost:3000/api').replace(/\/+$/, '');
 }
 
 interface ApiEnvelope<T> {
