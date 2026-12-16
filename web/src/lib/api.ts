@@ -105,9 +105,49 @@ async function request<T>(
   return (payload.data !== undefined ? payload.data : payload) as T;
 }
 
+const GET_CACHE_TTL_MS = 5 * 60 * 1000;
+const getCache = new Map<string, { value: unknown; expiresAt: number }>();
+const inflightGets = new Map<string, Promise<unknown>>();
+
+async function cachedGet<T>(
+  path: string,
+  ttlMs = GET_CACHE_TTL_MS,
+): Promise<T> {
+  const now = Date.now();
+  const hit = getCache.get(path);
+  if (hit && hit.expiresAt > now) {
+    return hit.value as T;
+  }
+
+  const inflight = inflightGets.get(path);
+  if (inflight) {
+    return inflight as Promise<T>;
+  }
+
+  const promise = request<T>(path)
+    .then((val) => {
+      getCache.set(path, { value: val, expiresAt: Date.now() + ttlMs });
+      return val;
+    })
+    .finally(() => {
+      inflightGets.delete(path);
+    });
+
+  inflightGets.set(path, promise);
+  return promise;
+}
+
 export const api = {
   getGoogleConfig(): Promise<GoogleAuthConfig> {
-    return request<GoogleAuthConfig>('/auth/google/config');
+    return cachedGet<GoogleAuthConfig>('/auth/google/config', 10 * 60 * 1000);
+  },
+
+  warmUpBackend(): void {
+    if (typeof window === 'undefined') return;
+    fetch(`${getApiBaseUrl()}/health`, {
+      method: 'GET',
+      keepalive: true,
+    }).catch(() => {});
   },
 
   login(email: string, password: string): Promise<AuthSession> {
@@ -467,7 +507,7 @@ export const api = {
   },
 
   getDictionaryStats(): Promise<DictionaryStats> {
-    return request<DictionaryStats>('/dictionary/stats');
+    return cachedGet<DictionaryStats>('/dictionary/stats');
   },
 
   searchDictionary(params: {
@@ -625,7 +665,7 @@ export const api = {
     if (params?.category) qs.set('category', params.category);
     if (params?.q) qs.set('q', params.q);
     const query = qs.toString();
-    return request<RoleplayScenariosResponse>(
+    return cachedGet<RoleplayScenariosResponse>(
       `/roleplay/scenarios${query ? `?${query}` : ''}`,
     );
   },

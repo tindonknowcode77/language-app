@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Param,
   Post,
   Query,
@@ -31,6 +32,7 @@ export class RoleplayController {
   constructor(private readonly roleplayService: RoleplayService) {}
 
   @Get('scenarios')
+  @Header('Cache-Control', 'public, max-age=300, stale-while-revalidate=600')
   listScenarios(
     @Query('language') language?: string,
     @Query('category') category?: string,

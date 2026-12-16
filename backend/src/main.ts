@@ -3,6 +3,7 @@ import * as path from 'path';
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
+import compression from 'compression';
 import { json, urlencoded, type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
@@ -29,6 +30,9 @@ async function bootstrap() {
       crossOriginResourcePolicy: { policy: 'cross-origin' },
     }),
   );
+
+  // Compress JSON responses > 1KB (cuts subtitles, dictionary & roleplay payloads by ~75%)
+  app.use(compression({ threshold: 1024 }));
 
   // Scoped JSON/urlencoded body limits: 15mb ONLY for audio/video uploads, 2mb everywhere else
   const smallJson = json({ limit: '2mb' });

@@ -161,12 +161,13 @@ export class RoleplayService {
         'GEMINI_API_KEY is required in backend/.env for AI Roleplay.',
       );
     }
-    const primaryModel = this.configService.getOrThrow<string>('GEMINI_MODEL').trim();
+    const primaryModel = (
+      this.configService.get<string>('GEMINI_MODEL') || 'gemini-3.5-flash-lite'
+    ).trim();
     const candidates = Array.from(
       new Set([
         primaryModel,
-        'gemini-2.5-flash',
-        'gemini-2.5-flash-lite',
+        'gemini-3.5-flash-lite',
         'gemini-3.5-flash',
         'gemini-3.1-flash-lite',
       ]),
@@ -193,11 +194,25 @@ export class RoleplayService {
       const maxAttempts = i === 0 ? 2 : 1;
 
       for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-        const response = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: requestBody,
-        });
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 25000);
+        let response: Response;
+        try {
+          response = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: controller.signal,
+            body: requestBody,
+          });
+        } catch {
+          clearTimeout(timer);
+          lastStatus = 504;
+          if (attempt < maxAttempts) {
+            await new Promise((r) => setTimeout(r, 600));
+          }
+          continue;
+        }
+        clearTimeout(timer);
 
         if (response.ok) {
           payload = (await response.json()) as {

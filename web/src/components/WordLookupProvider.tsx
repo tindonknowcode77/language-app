@@ -250,8 +250,13 @@ export function WordLookupProvider({
     : '';
   const isSaved = Boolean(savedKey && savedMap[savedKey]);
 
+  const contextValue = useMemo(
+    () => ({ openLookup, closeLookup }),
+    [openLookup, closeLookup],
+  );
+
   return (
-    <WordLookupContext.Provider value={{ openLookup, closeLookup }}>
+    <WordLookupContext.Provider value={contextValue}>
       {children}
 
       {open && anchor && (
@@ -479,7 +484,7 @@ interface ClickableTextProps {
   skipVietnamese?: boolean;
 }
 
-export function ClickableText({
+export const ClickableText = React.memo(function ClickableText({
   text,
   language,
   contextSentence,
@@ -553,4 +558,4 @@ export function ClickableText({
       )}
     </span>
   );
-}
+});

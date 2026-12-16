@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   BookA,
   Clapperboard,
@@ -14,18 +15,50 @@ import {
   Star,
   User,
 } from 'lucide-react';
-import { AdminDashboardView } from '@/components/AdminDashboardView';
 import { AuthView } from '@/components/AuthView';
-import { DictionaryView } from '@/components/DictionaryView';
 import { LiveVoiceRoleplayPanel } from '@/components/LiveVoiceRoleplayPanel';
 import { OnboardingView } from '@/components/OnboardingView';
-import { ProfileView } from '@/components/ProfileView';
-import { RoleplayStudioView } from '@/components/RoleplayStudioView';
-import { SrsReviewView } from '@/components/SrsReviewView';
-import { VideoLearnView } from '@/components/VideoLearnView';
 import { WordLookupProvider } from '@/components/WordLookupProvider';
 import VariableFontHoverNav from '@/components/ui/m-variable-font-hover-1';
 import { api } from '@/lib/api';
+
+const TabSkeleton = () => (
+  <div className="rounded-3xl bg-white/80 border border-slate-200/80 p-8 space-y-4 animate-pulse">
+    <div className="h-5 w-48 rounded-full bg-slate-200" />
+    <div className="h-32 w-full rounded-2xl bg-slate-100" />
+    <div className="grid grid-cols-2 gap-3">
+      <div className="h-20 rounded-2xl bg-slate-100" />
+      <div className="h-20 rounded-2xl bg-slate-100" />
+    </div>
+  </div>
+);
+
+const AdminDashboardView = dynamic(
+  () =>
+    import('@/components/AdminDashboardView').then((m) => m.AdminDashboardView),
+  { loading: TabSkeleton },
+);
+const DictionaryView = dynamic(
+  () => import('@/components/DictionaryView').then((m) => m.DictionaryView),
+  { loading: TabSkeleton },
+);
+const ProfileView = dynamic(
+  () => import('@/components/ProfileView').then((m) => m.ProfileView),
+  { loading: TabSkeleton },
+);
+const RoleplayStudioView = dynamic(
+  () =>
+    import('@/components/RoleplayStudioView').then((m) => m.RoleplayStudioView),
+  { loading: TabSkeleton },
+);
+const SrsReviewView = dynamic(
+  () => import('@/components/SrsReviewView').then((m) => m.SrsReviewView),
+  { loading: TabSkeleton },
+);
+const VideoLearnView = dynamic(
+  () => import('@/components/VideoLearnView').then((m) => m.VideoLearnView),
+  { loading: TabSkeleton },
+);
 import { tr } from '@/lib/i18n';
 import type {
   AuthSession,
@@ -66,8 +99,9 @@ export function AppShell() {
   >(undefined);
   const [dueCards, setDueCards] = useState<SrsDueCard[]>([]);
   const [summary, setSummary] = useState<ProgressSummary | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [adminLoaded, setAdminLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const hydratedTokenRef = useRef<string | null>(null);
 
   useEffect(() => {
     try {
@@ -82,50 +116,83 @@ export function AppShell() {
     }
   }, []);
 
-  const hydrateData = useCallback(async (activeSession: AuthSession) => {
-    setLoading(true);
+  // Load lightweight core user state in parallel WITHOUT blocking the UI!
+  const hydrateCoreData = useCallback(async (accessToken: string) => {
     setLoadError(null);
     try {
-      const me = await api.getMe(activeSession.accessToken);
-      const isAdminUser = me.role === 'admin';
-
-      const [loadedCourses, cards, prog] = await Promise.all([
-        isAdminUser
-          ? api.getAdminCourses(activeSession.accessToken)
-          : api.getCourses(),
-        api.getDueCards(activeSession.accessToken),
-        api.getProgressSummary(activeSession.accessToken),
+      const [me, cards, prog] = await Promise.all([
+        api.getMe(accessToken),
+        api.getDueCards(accessToken),
+        api.getProgressSummary(accessToken),
       ]);
 
-      setCourses(loadedCourses);
       setDueCards(cards);
       setSummary(prog);
-      setSession((prev) =>
-        prev ? { ...prev, user: { ...prev.user, ...me } } : prev,
-      );
-
-      const lessonMap: Record<string, Lesson[]> = {};
-      await Promise.all(
-        loadedCourses.map(async (course) => {
-          const res = await api.getCourseLessons(course._id);
-          lessonMap[course._id] = res.lessons;
-        }),
-      );
-      setLessonsByCourse(lessonMap);
+      setSession((prev) => {
+        if (!prev) return prev;
+        const next = { ...prev, user: { ...prev.user, ...me } };
+        try {
+          localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
     } catch (err) {
       setLoadError(
         err instanceof Error ? err.message : 'Failed to load data from backend',
       );
-    } finally {
-      setLoading(false);
+    }
+  }, []);
+
+  // Only load curriculum courses & lessons lazily when Admin opens Admin Dashboard!
+  const hydrateAdminCurriculum = useCallback(async (accessToken: string) => {
+    try {
+      const loadedCourses = await api.getAdminCourses(accessToken);
+      setCourses(loadedCourses);
+      const lessonEntries = await Promise.all(
+        loadedCourses.map(async (course) => {
+          const res = await api.getCourseLessons(course._id);
+          return [course._id, res.lessons] as const;
+        }),
+      );
+      setLessonsByCourse(Object.fromEntries(lessonEntries));
+      setAdminLoaded(true);
+    } catch (err) {
+      setLoadError(
+        err instanceof Error ? err.message : 'Failed to load admin curriculum',
+      );
     }
   }, []);
 
   useEffect(() => {
-    if (session?.accessToken) {
-      void hydrateData(session);
+    const token = session?.accessToken;
+    if (!token) {
+      hydratedTokenRef.current = null;
+      return;
     }
-  }, [session?.accessToken, hydrateData]);
+    if (hydratedTokenRef.current !== token) {
+      hydratedTokenRef.current = token;
+      void hydrateCoreData(token);
+    }
+  }, [session?.accessToken, hydrateCoreData]);
+
+  useEffect(() => {
+    if (
+      tab === 'admin' &&
+      session?.accessToken &&
+      session.user.role === 'admin' &&
+      !adminLoaded
+    ) {
+      void hydrateAdminCurriculum(session.accessToken);
+    }
+  }, [
+    tab,
+    session?.accessToken,
+    session?.user.role,
+    adminLoaded,
+    hydrateAdminCurriculum,
+  ]);
 
   const lessonsById = useMemo(() => {
     const map: Record<string, Lesson> = {};
@@ -159,9 +226,11 @@ export function AppShell() {
     setSession(null);
     setCourses([]);
     setLessonsByCourse({});
+    setAdminLoaded(false);
     setDueCards([]);
     setSummary(null);
     setTab('porky');
+    hydratedTokenRef.current = null;
     try {
       localStorage.removeItem(SESSION_STORAGE_KEY);
     } catch {
@@ -190,22 +259,22 @@ export function AppShell() {
     setSummary(refreshed);
   };
 
-  const handlePracticeSpeech = (phrase: string) => {
-    setRoleplayInitialPhrase(phrase);
-    setTab('roleplay');
-  };
-
-  const handleRefreshCards = async () => {
-    if (!session) return;
+  const handleRefreshCards = useCallback(async () => {
+    if (!session?.accessToken) return;
     const updatedCards = await api.getDueCards(session.accessToken);
     setDueCards(updatedCards);
-  };
+  }, [session?.accessToken]);
 
-  const handleRefreshSummary = async () => {
-    if (!session) return;
+  const handleRefreshSummary = useCallback(async () => {
+    if (!session?.accessToken) return;
     const refreshed = await api.getProgressSummary(session.accessToken);
     setSummary(refreshed);
-  };
+  }, [session?.accessToken]);
+
+  const handlePracticeSpeech = useCallback((phrase: string) => {
+    setRoleplayInitialPhrase(phrase);
+    setTab('roleplay');
+  }, []);
 
   const handleRateCard = async (cardId: string, quality: number) => {
     if (!session) return;
@@ -405,7 +474,7 @@ export function AppShell() {
               <p className="text-sm text-red-700">{loadError}</p>
               <button
                 type="button"
-                onClick={() => void hydrateData(session)}
+                onClick={() => void hydrateCoreData(session.accessToken)}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
@@ -424,87 +493,81 @@ export function AppShell() {
             />
           )}
 
-          {loading ? (
-            <div className="rounded-2xl bg-white border border-slate-200 p-10 text-center text-sm text-slate-500">
-              {tr(locale, 'loading')}
-            </div>
-          ) : (
-            <>
-              {tab === 'admin' && isAdmin && (
-                <AdminDashboardView
-                  locale={locale}
-                  token={session.accessToken}
-                  courses={courses}
-                  lessonsByCourse={lessonsByCourse}
-                  initialSubTab={adminInitialSubTab}
-                  onRefreshCurriculum={() => hydrateData(session)}
-                  onPreviewLesson={() => setTab('roleplay')}
-                />
-              )}
-              {tab === 'srs' && (
-                <SrsReviewView
-                  locale={locale}
-                  targetLanguage={targetLanguage}
-                  cards={dueCards}
-                  onRateCard={handleRateCard}
-                  onRefreshCards={handleRefreshCards}
-                  onPracticeSpeech={handlePracticeSpeech}
-                  onGoToCurriculum={() => setTab('roleplay')}
-                />
-              )}
-              {tab === 'dictionary' && (
-                <DictionaryView
-                  locale={locale}
-                  token={session.accessToken}
-                  isAdmin={isAdmin}
-                  onWordSavedToSrs={handleRefreshCards}
-                  onPracticeSpeech={handlePracticeSpeech}
-                  onOpenAdminDictionary={() => {
-                    setAdminInitialSubTab('dictionary');
-                    setTab('admin');
-                  }}
-                />
-              )}
-              {tab === 'porky' && (
-                <LiveVoiceRoleplayPanel
-                  locale={locale}
-                  token={session.accessToken}
-                  onXpUpdated={handleRefreshSummary}
-                  onWordSavedToSrs={handleRefreshCards}
-                />
-              )}
-              {tab === 'roleplay' && (
-                <RoleplayStudioView
-                  locale={locale}
-                  token={session.accessToken}
-                  initialPracticePhrase={roleplayInitialPhrase}
-                  onAnalyzeAudio={handleAnalyzeAudio}
-                  onWordSavedToSrs={handleRefreshCards}
-                  onXpUpdated={handleRefreshSummary}
-                />
-              )}
-              {tab === 'video' && (
-                <VideoLearnView
-                  locale={locale}
-                  token={session.accessToken}
-                  onWordSavedToSrs={handleRefreshCards}
-                  onPracticeSpeech={handlePracticeSpeech}
-                />
-              )}
-              {tab === 'profile' && (
-                <ProfileView
-                  locale={locale}
-                  user={session.user}
-                  summary={safeSummary}
-                  lessonsById={lessonsById}
-                  onToggleLocale={() =>
-                    setLocale((prev) => (prev === 'vi' ? 'en' : 'vi'))
-                  }
-                  onUpdateGoals={handleSaveOnboarding}
-                  onSelectLesson={() => setTab('roleplay')}
-                />
-              )}
-            </>
+          {tab === 'admin' && isAdmin && (
+            <AdminDashboardView
+              locale={locale}
+              token={session.accessToken}
+              courses={courses}
+              lessonsByCourse={lessonsByCourse}
+              initialSubTab={adminInitialSubTab}
+              onRefreshCurriculum={() =>
+                hydrateAdminCurriculum(session.accessToken)
+              }
+              onPreviewLesson={() => setTab('roleplay')}
+            />
+          )}
+          {tab === 'srs' && (
+            <SrsReviewView
+              locale={locale}
+              targetLanguage={targetLanguage}
+              cards={dueCards}
+              onRateCard={handleRateCard}
+              onRefreshCards={handleRefreshCards}
+              onPracticeSpeech={handlePracticeSpeech}
+              onGoToCurriculum={() => setTab('roleplay')}
+            />
+          )}
+          {tab === 'dictionary' && (
+            <DictionaryView
+              locale={locale}
+              token={session.accessToken}
+              isAdmin={isAdmin}
+              onWordSavedToSrs={handleRefreshCards}
+              onPracticeSpeech={handlePracticeSpeech}
+              onOpenAdminDictionary={() => {
+                setAdminInitialSubTab('dictionary');
+                setTab('admin');
+              }}
+            />
+          )}
+          {tab === 'porky' && (
+            <LiveVoiceRoleplayPanel
+              locale={locale}
+              token={session.accessToken}
+              onXpUpdated={handleRefreshSummary}
+              onWordSavedToSrs={handleRefreshCards}
+            />
+          )}
+          {tab === 'roleplay' && (
+            <RoleplayStudioView
+              locale={locale}
+              token={session.accessToken}
+              initialPracticePhrase={roleplayInitialPhrase}
+              onAnalyzeAudio={handleAnalyzeAudio}
+              onWordSavedToSrs={handleRefreshCards}
+              onXpUpdated={handleRefreshSummary}
+            />
+          )}
+          {tab === 'video' && (
+            <VideoLearnView
+              locale={locale}
+              token={session.accessToken}
+              onWordSavedToSrs={handleRefreshCards}
+              onPracticeSpeech={handlePracticeSpeech}
+            />
+          )}
+          {tab === 'profile' && (
+            <ProfileView
+              locale={locale}
+              user={session.user}
+              summary={safeSummary}
+              lessonsById={lessonsById}
+              onToggleLocale={() =>
+                setLocale((prev) => (prev === 'vi' ? 'en' : 'vi'))
+              }
+              onUpdateGoals={handleSaveOnboarding}
+              onSelectLesson={() => setTab('roleplay')}
+            />
           )}
         </main>
       </div>

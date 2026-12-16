@@ -95,6 +95,10 @@ function escapeRegex(input: string): string {
 export class DictionaryService {
   private readonly logger = new Logger(DictionaryService.name);
   private readonly quickLookupCache = new Map<string, QuickWordLookupResult>();
+  private statsCache: {
+    data: Omit<Awaited<ReturnType<DictionaryService['computeStats']>>, 'syncStatus'>;
+    expiresAt: number;
+  } | null = null;
 
   private syncStatus: DictionarySyncStatus = {
     running: false,
@@ -166,7 +170,7 @@ export class DictionaryService {
     }
   }
 
-  async getStats() {
+  private async computeStats() {
     const [
       totalWords,
       withDefinitions,
@@ -213,6 +217,24 @@ export class DictionaryService {
       },
       syncStatus: this.getSyncStatus(),
     };
+  }
+
+  async getStats() {
+    const now = Date.now();
+    if (this.statsCache && this.statsCache.expiresAt > now && !this.syncStatus.running) {
+      return {
+        ...this.statsCache.data,
+        syncStatus: this.getSyncStatus(),
+      };
+    }
+
+    const fresh = await this.computeStats();
+    const { syncStatus: _ignored, ...cacheable } = fresh;
+    this.statsCache = {
+      data: cacheable,
+      expiresAt: now + 5 * 60 * 1000,
+    };
+    return fresh;
   }
 
   async search(params: DictionarySearchParams) {

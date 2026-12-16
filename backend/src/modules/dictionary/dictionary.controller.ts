@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Param,
   Post,
   Query,
@@ -29,6 +30,7 @@ export class DictionaryController {
   constructor(private readonly dictionaryService: DictionaryService) {}
 
   @Get('stats')
+  @Header('Cache-Control', 'public, max-age=120, stale-while-revalidate=300')
   getStats() {
     return this.dictionaryService.getStats();
   }
