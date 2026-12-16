@@ -16,7 +16,6 @@ import {
   User,
 } from 'lucide-react';
 import { AuthView } from '@/components/AuthView';
-import { LiveVoiceRoleplayPanel } from '@/components/LiveVoiceRoleplayPanel';
 import { OnboardingView } from '@/components/OnboardingView';
 import { WordLookupProvider } from '@/components/WordLookupProvider';
 import VariableFontHoverNav from '@/components/ui/m-variable-font-hover-1';
@@ -31,6 +30,14 @@ const TabSkeleton = () => (
       <div className="h-20 rounded-2xl bg-slate-100" />
     </div>
   </div>
+);
+
+const LiveVoiceRoleplayPanel = dynamic(
+  () =>
+    import('@/components/LiveVoiceRoleplayPanel').then(
+      (m) => m.LiveVoiceRoleplayPanel,
+    ),
+  { loading: TabSkeleton },
 );
 
 const AdminDashboardView = dynamic(
@@ -84,6 +91,7 @@ const SESSION_STORAGE_KEY = 'language_app_web_session';
 
 export function AppShell() {
   const [session, setSession] = useState<AuthSession | null>(null);
+  const [sessionChecked, setSessionChecked] = useState(false);
   const [locale, setLocale] = useState<Locale>('vi');
   const [tab, setTab] = useState<TabKey>('porky');
 
@@ -113,6 +121,8 @@ export function AppShell() {
       }
     } catch {
       // Ignore corrupted session entry
+    } finally {
+      setSessionChecked(true);
     }
   }, []);
 
@@ -212,7 +222,7 @@ export function AppShell() {
     );
   }, [courses, session?.user.targetLanguage]);
 
-  const handleAuthenticated = (nextSession: AuthSession) => {
+  const handleAuthenticated = useCallback((nextSession: AuthSession) => {
     setSession(nextSession);
     setTab(nextSession.user.role === 'admin' ? 'admin' : 'porky');
     try {
@@ -220,7 +230,7 @@ export function AppShell() {
     } catch {
       // Ignore storage error
     }
-  };
+  }, []);
 
   const handleSignOut = () => {
     setSession(null);
@@ -304,6 +314,18 @@ export function AppShell() {
       feedbackLanguage: locale,
     });
   };
+
+  if (!sessionChecked) {
+    return (
+      <div
+        className="min-h-screen"
+        style={{
+          background:
+            'linear-gradient(135deg, #e0f2fe 0%, #eef2ff 50%, #fce7f3 100%)',
+        }}
+      />
+    );
+  }
 
   if (!session) {
     return <AuthView locale={locale} onAuthenticated={handleAuthenticated} />;

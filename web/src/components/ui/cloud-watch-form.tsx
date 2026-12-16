@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -10,38 +10,59 @@ export interface CloudWatchFaceProps {
   isPeeking?: boolean;
 }
 
-export function CloudWatchFace({
+export const CloudWatchFace = React.memo(function CloudWatchFace({
   isTypingPassword = false,
   isPeeking = false,
 }: CloudWatchFaceProps) {
-  const [cursor, setCursor] = useState({ x: 0, y: 0 });
-  const [eyePos, setEyePos] = useState({ x: 0, y: 0 });
   const [blink, setBlink] = useState(false);
+  const leftPupilRef = useRef<SVGGElement | null>(null);
+  const rightPupilRef = useRef<SVGGElement | null>(null);
 
+  // Zero-re-render mouse tracking using direct DOM refs + requestAnimationFrame
   useEffect(() => {
-    const handleMouse = (e: MouseEvent) =>
-      setCursor({ x: e.clientX, y: e.clientY });
-    window.addEventListener('mousemove', handleMouse);
-    return () => window.removeEventListener('mousemove', handleMouse);
+    let rafId = 0;
+    let lastX = 0;
+    let lastY = 0;
+
+    const updatePupils = () => {
+      rafId = 0;
+      const w = window.innerWidth || 1;
+      const h = window.innerHeight || 1;
+      const rawX = (lastX / w - 0.5) * 14;
+      const rawY = (lastY / h - 0.5) * 10;
+      const x = Math.max(-5.5, Math.min(5.5, rawX));
+      const y = Math.max(-4.5, Math.min(4.5, rawY));
+      const transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)`;
+      if (leftPupilRef.current) leftPupilRef.current.style.transform = transform;
+      if (rightPupilRef.current) rightPupilRef.current.style.transform = transform;
+    };
+
+    const handleMouse = (e: MouseEvent) => {
+      lastX = e.clientX;
+      lastY = e.clientY;
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(updatePupils);
+      }
+    };
+
+    window.addEventListener('mousemove', handleMouse, { passive: true });
+    return () => {
+      window.removeEventListener('mousemove', handleMouse);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
   }, []);
 
+  // Blinking every 3.5 seconds
   useEffect(() => {
-    if (typeof window === 'undefined' || window.innerWidth === 0) return;
-    const rawX = (cursor.x / window.innerWidth - 0.5) * 14;
-    const rawY = (cursor.y / window.innerHeight - 0.5) * 10;
-    setEyePos({
-      x: Math.max(-5.5, Math.min(5.5, rawX)),
-      y: Math.max(-4.5, Math.min(4.5, rawY)),
-    });
-  }, [cursor]);
-
-  // Blinking every 3 seconds
-  useEffect(() => {
+    let blinkTimeout: ReturnType<typeof setTimeout> | null = null;
     const interval = setInterval(() => {
       setBlink(true);
-      setTimeout(() => setBlink(false), 170);
-    }, 3000);
-    return () => clearInterval(interval);
+      blinkTimeout = setTimeout(() => setBlink(false), 160);
+    }, 3500);
+    return () => {
+      clearInterval(interval);
+      if (blinkTimeout) clearTimeout(blinkTimeout);
+    };
   }, []);
 
   const eyesClosed = isTypingPassword && !isPeeking;
@@ -167,10 +188,11 @@ export function CloudWatchFace({
                     stroke="#e1528c"
                     strokeWidth="1.5"
                   />
-                  {/* Moving pupil */}
+                  {/* Moving pupil (direct ref transform = 0 React re-renders) */}
                   <g
+                    ref={isLeft ? leftPupilRef : rightPupilRef}
                     style={{
-                      transform: `translate(${eyePos.x}px, ${eyePos.y}px)`,
+                      willChange: 'transform',
                       transition: 'transform 0.08s ease-out',
                     }}
                   >
@@ -283,7 +305,7 @@ export function CloudWatchFace({
       </svg>
     </div>
   );
-}
+});
 
 export default function CloudWatchForm() {
   const [isTyping, setIsTyping] = useState(false);

@@ -38,20 +38,28 @@ declare global {
   }
 }
 
-export function GoogleSignInButton({
+let cachedGoogleClientId: string | null =
+  process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim() || null;
+
+export const GoogleSignInButton = React.memo(function GoogleSignInButton({
   locale,
   onSuccess,
   onError,
   showDivider = false,
 }: GoogleSignInButtonProps) {
   const buttonRef = useRef<HTMLDivElement | null>(null);
-  const [clientId, setClientId] = useState<string | null>(
-    process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim() || null,
-  );
+  const onSuccessRef = useRef(onSuccess);
+  const onErrorRef = useRef(onError);
+  const [clientId, setClientId] = useState<string | null>(cachedGoogleClientId);
   const [configLoaded, setConfigLoaded] = useState(
-    Boolean(process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim()),
+    Boolean(cachedGoogleClientId),
   );
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    onSuccessRef.current = onSuccess;
+    onErrorRef.current = onError;
+  }, [onSuccess, onError]);
 
   useEffect(() => {
     if (clientId) return;
@@ -61,6 +69,7 @@ export function GoogleSignInButton({
       .then((cfg) => {
         if (!active) return;
         if (cfg.enabled && cfg.clientId) {
+          cachedGoogleClientId = cfg.clientId;
           setClientId(cfg.clientId);
         }
       })
@@ -87,15 +96,15 @@ export function GoogleSignInButton({
         client_id: clientId,
         callback: async (response) => {
           if (!response.credential) {
-            onError('Google sign-in did not return an ID token.');
+            onErrorRef.current('Google sign-in did not return an ID token.');
             return;
           }
           setBusy(true);
           try {
             const session = await api.loginWithGoogle(response.credential);
-            onSuccess(session);
+            onSuccessRef.current(session);
           } catch (err) {
-            onError(
+            onErrorRef.current(
               err instanceof Error ? err.message : 'Google authentication failed',
             );
           } finally {
@@ -131,7 +140,7 @@ export function GoogleSignInButton({
     script.defer = true;
     script.onload = renderGoogleBtn;
     document.head.appendChild(script);
-  }, [clientId, onError, onSuccess]);
+  }, [clientId]);
 
   if (!configLoaded || !clientId) {
     return null;
@@ -165,4 +174,4 @@ export function GoogleSignInButton({
       </div>
     </div>
   );
-}
+});

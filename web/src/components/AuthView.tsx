@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Eye, EyeOff, Loader2, Lock, Mail, User } from 'lucide-react';
 import { GoogleSignInButton } from '@/components/GoogleSignInButton';
 import { Button } from '@/components/ui/button';
@@ -31,6 +31,10 @@ export function AuthView({ locale, onAuthenticated }: AuthViewProps) {
     api.warmUpBackend();
   }, []);
 
+  const handleGoogleError = useCallback((msg: string) => {
+    setError(msg);
+  }, []);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -53,13 +57,14 @@ export function AuthView({ locale, onAuthenticated }: AuthViewProps) {
   };
 
   return (
-    <div className="relative flex items-center justify-center min-h-screen p-4 overflow-hidden bg-gradient-to-br from-sky-100 via-indigo-50 to-pink-100">
-      {/* Ambient pastel clouds */}
-      <div className="pointer-events-none absolute -top-24 -left-24 h-80 w-80 rounded-full bg-sky-300/35 blur-3xl" />
-      <div className="pointer-events-none absolute -bottom-24 -right-24 h-96 w-96 rounded-full bg-pink-300/35 blur-3xl" />
-      <div className="pointer-events-none absolute top-1/3 right-1/4 h-64 w-64 rounded-full bg-indigo-200/30 blur-3xl" />
-
-      <div className="relative z-10 w-full max-w-md rounded-3xl bg-white/75 backdrop-blur-xl border border-white/90 shadow-2xl p-6 sm:p-8 flex flex-col items-center gap-5">
+    <div
+      className="relative flex items-center justify-center min-h-screen p-4 overflow-hidden"
+      style={{
+        background:
+          'radial-gradient(circle at 12% 14%, rgba(125,211,252,0.42), transparent 44%), radial-gradient(circle at 88% 86%, rgba(249,168,212,0.42), transparent 46%), radial-gradient(circle at 75% 32%, rgba(199,210,254,0.35), transparent 42%), linear-gradient(135deg, #e0f2fe 0%, #eef2ff 50%, #fce7f3 100%)',
+      }}
+    >
+      <div className="relative z-10 w-full max-w-md rounded-3xl bg-white/95 border border-white shadow-xl p-6 sm:p-8 flex flex-col items-center gap-5">
         {/* Interactive Piggy Mascot (clean, no frame, no title text) */}
         <CloudWatchFace
           isTypingPassword={isTypingPassword}
@@ -206,7 +211,7 @@ export function AuthView({ locale, onAuthenticated }: AuthViewProps) {
           locale={locale}
           showDivider
           onSuccess={onAuthenticated}
-          onError={(msg) => setError(msg)}
+          onError={handleGoogleError}
         />
       </div>
     </div>
