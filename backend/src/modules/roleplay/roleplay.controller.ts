@@ -14,13 +14,16 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import {
   BulkSavePhrasesToSrsDto,
   CompleteDrillDto,
+  GenerateCustomPatternsDto,
   GenerateCustomScenarioDto,
   GenerateSessionSummaryDto,
+  PracticePatternDto,
   ReflexEvaluateDto,
   RoleplayTurnDto,
   SaveLiveSessionDto,
   SavePhraseToSrsDto,
 } from './dto/roleplay.dto';
+import { PatternCategory } from './sentence-patterns.data';
 import {
   RoleplayCategory,
   RoleplayLanguage,
@@ -136,5 +139,38 @@ export class RoleplayController {
     @Param('id') id: string,
   ) {
     return this.roleplayService.deleteLiveSession(user.userId, id);
+  }
+
+  @Get('patterns')
+  @Header('Cache-Control', 'public, max-age=300, stale-while-revalidate=600')
+  listPatterns(
+    @Query('language') language?: string,
+    @Query('category') category?: string,
+    @Query('q') q?: string,
+  ) {
+    const lang: RoleplayLanguage | undefined =
+      language === 'en' || language === 'zh' || language === 'ja'
+        ? language
+        : undefined;
+    return this.roleplayService.listSentencePatterns({
+      language: lang,
+      category: category as PatternCategory | undefined,
+      q,
+    });
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('patterns/practice')
+  practicePattern(
+    @CurrentUser() user: { userId: string },
+    @Body() dto: PracticePatternDto,
+  ) {
+    return this.roleplayService.practiceSentencePattern(user.userId, dto);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('patterns/generate')
+  generateCustomPatterns(@Body() dto: GenerateCustomPatternsDto) {
+    return this.roleplayService.generateCustomSentencePatterns(dto);
   }
 }

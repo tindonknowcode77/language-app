@@ -14,6 +14,7 @@ const LARGE_BODY_ROUTES = new Set([
   '/api/ai-speech/analyze-audio',
   '/api/roleplay/turn',
   '/api/roleplay/reflex-evaluate',
+  '/api/roleplay/patterns/practice',
   '/api/video/transcribe-audio',
 ]);
 

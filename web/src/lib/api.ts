@@ -17,6 +17,8 @@ import type {
   LessonDetail,
   LessonExercise,
   ManagedUser,
+  PatternCategory,
+  PatternPracticeResult,
   ProgressSummary,
   QuickWordLookupResult,
   ReflexEvaluateResponse,
@@ -28,6 +30,8 @@ import type {
   RoleplayTurnResponse,
   SavedLiveSession,
   SavedLiveSessionMessage,
+  SentencePatternItem,
+  SentencePatternsResponse,
   SpeechEvaluation,
   SrsDueCard,
   TranscribeMediaAudioResponse,
@@ -957,6 +961,62 @@ export const api = {
   ): Promise<VideoLineExplanation> {
     return request<VideoLineExplanation>(
       '/video/explain-line',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+      token,
+    );
+  },
+
+  listSentencePatterns(params?: {
+    language?: RoleplayLanguage;
+    category?: PatternCategory;
+    q?: string;
+  }): Promise<SentencePatternsResponse> {
+    const qs = new URLSearchParams();
+    if (params?.language) qs.set('language', params.language);
+    if (params?.category) qs.set('category', params.category);
+    if (params?.q) qs.set('q', params.q);
+    const query = qs.toString();
+    return cachedGet<SentencePatternsResponse>(
+      `/roleplay/patterns${query ? `?${query}` : ''}`,
+    );
+  },
+
+  practiceSentencePattern(
+    token: string,
+    body: {
+      pattern: string;
+      meaningVi: string;
+      applyPromptVi: string;
+      language: RoleplayLanguage;
+      feedbackLanguage?: 'vi' | 'en';
+      userText?: string;
+      audioBase64?: string;
+      mimeType?: string;
+    },
+  ): Promise<PatternPracticeResult> {
+    return request<PatternPracticeResult>(
+      '/roleplay/patterns/practice',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+      token,
+    );
+  },
+
+  generateCustomSentencePatterns(
+    token: string,
+    body: {
+      topic: string;
+      language: RoleplayLanguage;
+      level?: string;
+    },
+  ): Promise<{ patterns: SentencePatternItem[] }> {
+    return request<{ patterns: SentencePatternItem[] }>(
+      '/roleplay/patterns/generate',
       {
         method: 'POST',
         body: JSON.stringify(body),

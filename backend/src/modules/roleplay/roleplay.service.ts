@@ -14,13 +14,21 @@ import { UsersService } from '../users/users.service';
 import {
   BulkSavePhrasesToSrsDto,
   CompleteDrillDto,
+  GenerateCustomPatternsDto,
   GenerateCustomScenarioDto,
   GenerateSessionSummaryDto,
+  PracticePatternDto,
   ReflexEvaluateDto,
   RoleplayTurnDto,
   SaveLiveSessionDto,
   SavePhraseToSrsDto,
 } from './dto/roleplay.dto';
+import {
+  BUILTIN_SENTENCE_PATTERNS,
+  PATTERN_CATEGORIES,
+  PatternCategory,
+  SentencePatternItem,
+} from './sentence-patterns.data';
 import {
   CallSummaryMistake,
   CallSummaryReport,
@@ -968,5 +976,199 @@ Important rules:
       throw new NotFoundException('Saved conversation not found');
     }
     return { deleted: true, id: sessionId };
+  }
+
+  listSentencePatterns(params: {
+    language?: RoleplayLanguage;
+    category?: PatternCategory;
+    q?: string;
+  }) {
+    let items = [...BUILTIN_SENTENCE_PATTERNS];
+    if (params.language) {
+      items = items.filter((p) => p.language === params.language);
+    }
+    if (params.category) {
+      items = items.filter((p) => p.category === params.category);
+    }
+    if (params.q?.trim()) {
+      const needle = params.q.trim().toLowerCase();
+      items = items.filter(
+        (p) =>
+          p.pattern.toLowerCase().includes(needle) ||
+          p.meaningVi.toLowerCase().includes(needle) ||
+          p.whenToUseVi.toLowerCase().includes(needle) ||
+          p.examples.some(
+            (e) =>
+              e.sentence.toLowerCase().includes(needle) ||
+              e.translationVi.toLowerCase().includes(needle),
+          ),
+      );
+    }
+
+    return {
+      categories: PATTERN_CATEGORIES,
+      patterns: items,
+    };
+  }
+
+  async practiceSentencePattern(userId: string, dto: PracticePatternDto) {
+    const hasAudio = Boolean(dto.audioBase64?.trim());
+    const hasText = Boolean(dto.userText?.trim());
+    if (!hasAudio && !hasText) {
+      throw new BadRequestException(
+        'Vui lòng bấm mic nói hoặc nhập câu áp dụng của bạn.',
+      );
+    }
+
+    const langLabel = langDisplayName(dto.language);
+    const feedbackLang =
+      dto.feedbackLanguage === 'en' ? 'English' : 'Vietnamese';
+
+    const prompt = `You are a supportive, practical ${langLabel} speaking coach helping a Vietnamese learner apply a sentence pattern in real life.
+
+Target Sentence Pattern: "${dto.pattern}"
+Meaning (VI): "${dto.meaningVi}"
+Real-life Speaking Task: "${dto.applyPromptVi}"
+${hasAudio ? 'Listen carefully to the learner audio recording and transcribe EXACTLY what they said.' : `Learner typed: "${dto.userText}"`}
+
+Evaluate whether the learner applied the target pattern naturally and accurately for this real-life situation.
+Return ONLY valid JSON:
+{
+  "userTranscript": "Exact transcript of what the learner said/typed",
+  "usedPatternCorrectly": true | false,
+  "pronunciationScore": 0-100,
+  "naturalnessScore": 0-100,
+  "correctedSentence": "Grammatically correct version of the learner's own sentence",
+  "nativeAlternative": "Even more natural native-speaker way to say their exact idea",
+  "nativePhonetic": "IPA / Pinyin / Furigana+Romaji of nativeAlternative",
+  "feedback": "2-3 concise, warm, actionable sentences in ${feedbackLang} praising what worked and pointing out any pronunciation/grammar fix",
+  "naturalReaction": "1 short natural reply in ${langLabel} as if you were the real listener reacting to what they just said",
+  "naturalReactionVi": "Vietnamese translation of naturalReaction"
+}`;
+
+    const parts: Array<
+      { text: string } | { inlineData: { mimeType: string; data: string } }
+    > = [{ text: prompt }];
+
+    if (hasAudio && dto.audioBase64) {
+      const cleanBase64 = dto.audioBase64
+        .replace(/^data:[^,]+,/, '')
+        .replace(/\s+/g, '');
+      const normalizedMime =
+        (dto.mimeType || 'audio/webm').split(';')[0].trim() || 'audio/webm';
+      parts.push({
+        inlineData: {
+          mimeType: normalizedMime,
+          data: cleanBase64,
+        },
+      });
+    }
+
+    const parsed = await this.callGeminiJson<{
+      userTranscript?: string;
+      usedPatternCorrectly?: boolean;
+      pronunciationScore?: number;
+      naturalnessScore?: number;
+      correctedSentence?: string;
+      nativeAlternative?: string;
+      nativePhonetic?: string;
+      feedback?: string;
+      naturalReaction?: string;
+      naturalReactionVi?: string;
+    }>(parts);
+
+    const xpEarned = 10;
+    await this.usersService.awardXpAndUpdateStreak(userId, xpEarned);
+
+    return {
+      userTranscript: (parsed.userTranscript || dto.userText || '').trim(),
+      usedPatternCorrectly: Boolean(parsed.usedPatternCorrectly),
+      pronunciationScore: clampScore(parsed.pronunciationScore, 82),
+      naturalnessScore: clampScore(parsed.naturalnessScore, 82),
+      correctedSentence: (parsed.correctedSentence || '').trim(),
+      nativeAlternative: (parsed.nativeAlternative || '').trim(),
+      nativePhonetic: (parsed.nativePhonetic || '').trim(),
+      feedback: (parsed.feedback || '').trim(),
+      naturalReaction: (parsed.naturalReaction || '').trim(),
+      naturalReactionVi: (parsed.naturalReactionVi || '').trim(),
+      xpEarned,
+    };
+  }
+
+  async generateCustomSentencePatterns(
+    dto: GenerateCustomPatternsDto,
+  ): Promise<{ patterns: SentencePatternItem[] }> {
+    const topic = (dto.topic || '').trim();
+    if (!topic) {
+      throw new BadRequestException('Vui lòng nhập chủ đề cần tạo mẫu câu.');
+    }
+
+    const langLabel = langDisplayName(dto.language);
+    const level = dto.level?.trim() || (dto.language === 'zh' ? 'HSK 2-3' : dto.language === 'ja' ? 'N4-N5' : 'B1');
+
+    const prompt = `You are an expert ${langLabel} speaking coach for Vietnamese learners.
+Generate 4 practical, high-frequency, immediately usable spoken sentence patterns for this real-life topic:
+- Topic: "${topic}"
+- Target language: ${langLabel}
+- Level: ${level}
+
+Return ONLY valid JSON:
+{
+  "patterns": [
+    {
+      "pattern": "Reusable sentence template with [placeholder] in ${langLabel}",
+      "patternPhonetic": "IPA / Pinyin / Romaji",
+      "meaningVi": "Clear Vietnamese meaning of the pattern",
+      "whenToUseVi": "1-2 short sentences in Vietnamese explaining when natives use this in real life",
+      "tone": "casual" | "polite" | "native",
+      "level": "${level}",
+      "examples": [
+        { "sentence": "Real everyday example 1", "phonetic": "IPA/Pinyin/Romaji", "translationVi": "Natural Vietnamese translation" },
+        { "sentence": "Real everyday example 2", "phonetic": "IPA/Pinyin/Romaji", "translationVi": "Natural Vietnamese translation" }
+      ],
+      "applyPromptVi": "A short concrete real-life speaking prompt in Vietnamese asking the learner to make their own sentence using this pattern",
+      "applyHint": "1 short sample answer in ${langLabel}"
+    }
+  ]
+}`;
+
+    const parsed = await this.callGeminiJson<{
+      patterns?: Array<Partial<SentencePatternItem>>;
+    }>([{ text: prompt }]);
+
+    const validTones = new Set(['casual', 'polite', 'native']);
+    const now = Date.now();
+    const patterns: SentencePatternItem[] = (parsed.patterns ?? [])
+      .filter((p) => p && typeof p.pattern === 'string' && p.pattern.trim())
+      .slice(0, 4)
+      .map((p, idx) => ({
+        id: `custom-${dto.language}-${now}-${idx}`,
+        language: dto.language,
+        category: 'work',
+        level: (p.level || level).trim(),
+        tone: validTones.has(String(p.tone))
+          ? (p.tone as SentencePatternItem['tone'])
+          : 'native',
+        pattern: String(p.pattern).trim(),
+        patternPhonetic: (p.patternPhonetic || '').trim(),
+        meaningVi: (p.meaningVi || '').trim(),
+        whenToUseVi: (p.whenToUseVi || '').trim(),
+        examples: Array.isArray(p.examples)
+          ? p.examples
+              .filter((e) => e && e.sentence)
+              .slice(0, 3)
+              .map((e) => ({
+                sentence: String(e.sentence).trim(),
+                phonetic: String(e.phonetic || '').trim(),
+                translationVi: String(e.translationVi || '').trim(),
+              }))
+          : [],
+        applyPromptVi:
+          (p.applyPromptVi || '').trim() ||
+          'Hãy tự đặt 1 câu thực tế ngoài đời áp dụng mẫu câu này và bấm Mic nói thử nhé!',
+        applyHint: (p.applyHint || '').trim(),
+      }));
+
+    return { patterns };
   }
 }

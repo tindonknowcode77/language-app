@@ -228,3 +228,45 @@ export class BulkSavePhrasesToSrsDto {
   @Type(() => SavePhraseToSrsDto)
   items: SavePhraseToSrsDto[];
 }
+
+export class PracticePatternDto {
+  @IsString()
+  pattern: string;
+
+  @IsString()
+  meaningVi: string;
+
+  @IsString()
+  applyPromptVi: string;
+
+  @IsIn(['en', 'zh', 'ja'])
+  language: 'en' | 'zh' | 'ja';
+
+  @IsOptional()
+  @IsIn(['vi', 'en'])
+  feedbackLanguage?: 'vi' | 'en';
+
+  @IsOptional()
+  @IsString()
+  userText?: string;
+
+  @IsOptional()
+  @IsString()
+  audioBase64?: string;
+
+  @IsOptional()
+  @IsString()
+  mimeType?: string;
+}
+
+export class GenerateCustomPatternsDto {
+  @IsString()
+  topic: string;
+
+  @IsIn(['en', 'zh', 'ja'])
+  language: 'en' | 'zh' | 'ja';
+
+  @IsOptional()
+  @IsString()
+  level?: string;
+}

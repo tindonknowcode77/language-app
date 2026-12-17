@@ -466,3 +466,63 @@ export interface VideoLineExplanation {
     usageTipVi: string;
   }>;
 }
+
+export type PatternCategory =
+  | 'starters'
+  | 'requests'
+  | 'opinions'
+  | 'fillers'
+  | 'work'
+  | 'travel_food'
+  | 'connectors'
+  | 'social';
+
+export type PatternTone = 'casual' | 'polite' | 'native';
+
+export interface PatternCategoryMeta {
+  key: PatternCategory;
+  emoji: string;
+  labelVi: string;
+  labelEn: string;
+  descVi: string;
+}
+
+export interface SentencePatternExample {
+  sentence: string;
+  phonetic: string;
+  translationVi: string;
+}
+
+export interface SentencePatternItem {
+  id: string;
+  language: RoleplayLanguage;
+  category: PatternCategory;
+  level: string;
+  tone: PatternTone;
+  pattern: string;
+  patternPhonetic: string;
+  meaningVi: string;
+  whenToUseVi: string;
+  examples: SentencePatternExample[];
+  applyPromptVi: string;
+  applyHint: string;
+}
+
+export interface SentencePatternsResponse {
+  categories: PatternCategoryMeta[];
+  patterns: SentencePatternItem[];
+}
+
+export interface PatternPracticeResult {
+  userTranscript: string;
+  usedPatternCorrectly: boolean;
+  pronunciationScore: number;
+  naturalnessScore: number;
+  correctedSentence: string;
+  nativeAlternative: string;
+  nativePhonetic: string;
+  feedback: string;
+  naturalReaction: string;
+  naturalReactionVi: string;
+  xpEarned: number;
+}

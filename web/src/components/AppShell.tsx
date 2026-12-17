@@ -8,6 +8,7 @@ import {
   Flame,
   Layers,
   LogOut,
+  MessageSquareQuote,
   MessagesSquare,
   PhoneCall,
   RefreshCw,
@@ -58,6 +59,13 @@ const RoleplayStudioView = dynamic(
     import('@/components/RoleplayStudioView').then((m) => m.RoleplayStudioView),
   { loading: TabSkeleton },
 );
+const SentencePatternsView = dynamic(
+  () =>
+    import('@/components/SentencePatternsView').then(
+      (m) => m.SentencePatternsView,
+    ),
+  { loading: TabSkeleton },
+);
 const SrsReviewView = dynamic(
   () => import('@/components/SrsReviewView').then((m) => m.SrsReviewView),
   { loading: TabSkeleton },
@@ -82,6 +90,7 @@ type TabKey =
   | 'admin'
   | 'porky'
   | 'roleplay'
+  | 'patterns'
   | 'video'
   | 'dictionary'
   | 'srs'
@@ -361,6 +370,11 @@ export function AppShell() {
       icon: <MessagesSquare className="h-4 w-4" />,
     },
     {
+      key: 'patterns',
+      label: tr(locale, 'navPatterns'),
+      icon: <MessageSquareQuote className="h-4 w-4" />,
+    },
+    {
       key: 'video',
       label: tr(locale, 'navVideo'),
       icon: <Clapperboard className="h-4 w-4" />,
@@ -568,6 +582,15 @@ export function AppShell() {
               onAnalyzeAudio={handleAnalyzeAudio}
               onWordSavedToSrs={handleRefreshCards}
               onXpUpdated={handleRefreshSummary}
+            />
+          )}
+          {tab === 'patterns' && (
+            <SentencePatternsView
+              locale={locale}
+              token={session.accessToken}
+              onWordSavedToSrs={handleRefreshCards}
+              onXpUpdated={handleRefreshSummary}
+              onPracticeSpeech={handlePracticeSpeech}
             />
           )}
           {tab === 'video' && (
