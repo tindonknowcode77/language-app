@@ -65,7 +65,10 @@ function getToneMeta(
   }
 }
 
-function renderHighlightedPattern(pattern: string): React.ReactNode {
+function renderHighlightedPattern(
+  pattern: string,
+  language: RoleplayLanguage,
+): React.ReactNode {
   const parts = pattern.split(/(\[[^\]]+\])/g);
   return parts.map((part, idx) =>
     part.startsWith('[') && part.endsWith(']') ? (
@@ -73,10 +76,21 @@ function renderHighlightedPattern(pattern: string): React.ReactNode {
         key={idx}
         className="inline-block rounded-lg bg-pink-100/90 text-pink-800 px-1.5 py-0.5 mx-0.5 font-extrabold"
       >
-        {part}
+        <ClickableText
+          text={part}
+          language={language}
+          contextSentence={pattern}
+          wordClassName="underline decoration-dotted decoration-pink-400/80 underline-offset-4 hover:bg-pink-200/90 hover:text-pink-950"
+        />
       </span>
     ) : (
-      <React.Fragment key={idx}>{part}</React.Fragment>
+      <ClickableText
+        key={idx}
+        text={part}
+        language={language}
+        contextSentence={pattern}
+        wordClassName="underline decoration-dotted decoration-slate-300 underline-offset-4 hover:decoration-pink-500"
+      />
     ),
   );
 }
@@ -379,8 +393,8 @@ export function SentencePatternsView({
               </h2>
               <p className="text-xs text-slate-500">
                 {locale === 'vi'
-                  ? 'Học 1 khung câu — lắp ghép nói được hàng chục tình huống thật · Bấm Mic nói thử AI chấm & phản hồi ngay'
-                  : 'Learn 1 reusable pattern — speak dozens of real-life sentences immediately'}
+                  ? 'Học 1 khung câu — lắp ghép nói được hàng chục tình huống thật · 👆 Bấm vào bất kỳ từ nào để hiện dịch & phát âm ngay'
+                  : 'Learn 1 reusable pattern — click any word for instant translation & pronunciation'}
               </p>
             </div>
           </div>
@@ -623,9 +637,25 @@ export function SentencePatternsView({
 
                   {/* Pattern Formula */}
                   <div className="space-y-1">
-                    <h3 className="text-base sm:text-lg font-extrabold text-slate-900 leading-snug">
-                      {renderHighlightedPattern(item.pattern)}
-                    </h3>
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="text-base sm:text-lg font-extrabold text-slate-900 leading-snug">
+                        {renderHighlightedPattern(item.pattern, item.language)}
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          speak(
+                            item.pattern.replace(/\[[^\]]+\]/g, ' '),
+                            item.language,
+                            0.92,
+                          )
+                        }
+                        title={locale === 'vi' ? 'Nghe mẫu câu' : 'Listen to pattern'}
+                        className="shrink-0 mt-0.5 rounded-lg bg-slate-100 hover:bg-indigo-50 text-indigo-600 p-1.5 transition"
+                      >
+                        <Volume2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                     {item.patternPhonetic && (
                       <p className="text-xs font-mono text-indigo-600">
                         {item.patternPhonetic}
@@ -652,6 +682,7 @@ export function SentencePatternsView({
                               text={ex.sentence}
                               language={item.language}
                               contextSentence={ex.sentence}
+                              wordClassName="underline decoration-dotted decoration-slate-300 underline-offset-4 hover:decoration-pink-500"
                             />
                           </p>
                           <div className="flex items-center gap-1 shrink-0">
@@ -763,9 +794,27 @@ export function SentencePatternsView({
                                   : 'Need a hint?'}
                             </button>
                             {showHintId[item.id] && (
-                              <p className="mt-1 rounded-xl bg-amber-50 border border-amber-200 px-3 py-1.5 text-xs font-semibold text-amber-950">
-                                💬 {item.applyHint}
-                              </p>
+                              <div className="mt-1 rounded-xl bg-amber-50 border border-amber-200 px-3 py-1.5 flex items-center justify-between gap-2">
+                                <p className="text-xs font-semibold text-amber-950">
+                                  💬{' '}
+                                  <ClickableText
+                                    text={item.applyHint}
+                                    language={item.language}
+                                    contextSentence={item.applyHint}
+                                    wordClassName="underline decoration-dotted decoration-amber-400 underline-offset-4 hover:decoration-pink-500"
+                                  />
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    speak(item.applyHint || '', item.language, 0.92)
+                                  }
+                                  title={locale === 'vi' ? 'Nghe câu gợi ý' : 'Listen'}
+                                  className="shrink-0 text-amber-700 hover:text-amber-950 p-1"
+                                >
+                                  <Volume2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
                             )}
                           </div>
                         )}
@@ -885,7 +934,14 @@ export function SentencePatternsView({
                             <span className="font-bold text-slate-800">
                               Bạn nói:{' '}
                             </span>
-                            “{result.userTranscript}”
+                            “
+                            <ClickableText
+                              text={result.userTranscript}
+                              language={item.language}
+                              contextSentence={result.userTranscript}
+                              wordClassName="underline decoration-dotted decoration-slate-300 underline-offset-4 hover:decoration-pink-500"
+                            />
+                            ”
                           </p>
 
                           {result.nativeAlternative && (
@@ -942,6 +998,7 @@ export function SentencePatternsView({
                                   text={result.nativeAlternative}
                                   language={item.language}
                                   contextSentence={result.nativeAlternative}
+                                  wordClassName="underline decoration-dotted decoration-emerald-400 underline-offset-4 hover:decoration-pink-500"
                                 />
                               </p>
                               {result.nativePhonetic && (
@@ -979,6 +1036,7 @@ export function SentencePatternsView({
                                   text={result.naturalReaction}
                                   language={item.language}
                                   contextSentence={result.naturalReaction}
+                                  wordClassName="underline decoration-dotted decoration-indigo-300 underline-offset-4 hover:decoration-pink-500"
                                 />
                               </p>
                               {result.naturalReactionVi && (
