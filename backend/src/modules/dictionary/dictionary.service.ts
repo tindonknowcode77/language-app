@@ -627,6 +627,40 @@ export class DictionaryService {
     return resultMap;
   }
 
+  private async generateEnglishIpaViaGemini(word: string): Promise<string> {
+    const apiKey = this.configService.get<string>('GEMINI_API_KEY')?.trim();
+    const model = this.configService.get<string>('GEMINI_MODEL')?.trim();
+    if (!apiKey || !model) return '';
+
+    try {
+      const prompt = `Return ONLY the standard IPA phonetic transcription enclosed in slashes (e.g. /ˈæl.ɡə.rɪ.ðəm/) for the English word "${word}". No explanations, no extra text.`;
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+        apiKey,
+      )}`;
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.1,
+            maxOutputTokens: 40,
+          },
+        }),
+      });
+      if (!response.ok) return '';
+      const payload = (await response.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
+      const raw =
+        payload.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? '';
+      const match = raw.match(/\/[^/\n]{1,64}\//);
+      return match ? match[0].trim() : '';
+    } catch {
+      return '';
+    }
+  }
+
   async getWord(
     rawWord: string,
     enrich = true,
@@ -719,15 +753,34 @@ export class DictionaryService {
       throw new NotFoundException(`Word "${rawWord}" not found in dictionary`);
     }
 
-    if (translateVi && !entry.definitionVi?.trim()) {
-      const vi = await this.translateEntryToVietnamese({
-        displayWord: entry.displayWord,
-        language: entry.language,
-        definition: entry.definition,
-        phonetic: entry.phonetic,
-      });
+    const needsIpa = enrich && !isCjk && !entry.phonetic?.trim();
+    const needsVi = translateVi && !entry.definitionVi?.trim();
+
+    if (needsIpa || needsVi) {
+      const [generatedIpa, vi] = await Promise.all([
+        needsIpa
+          ? this.generateEnglishIpaViaGemini(entry.displayWord)
+          : Promise.resolve(''),
+        needsVi
+          ? this.translateEntryToVietnamese({
+              displayWord: entry.displayWord,
+              language: entry.language,
+              definition: entry.definition,
+              phonetic: entry.phonetic,
+            })
+          : Promise.resolve(''),
+      ]);
+
+      let dirty = false;
+      if (generatedIpa) {
+        entry.phonetic = generatedIpa;
+        dirty = true;
+      }
       if (vi) {
         entry.definitionVi = vi;
+        dirty = true;
+      }
+      if (dirty) {
         await entry.save();
       }
     }

@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AudioLines,
   BookA,
   BookmarkPlus,
   Check,
@@ -17,7 +18,14 @@ import {
   Sparkles,
   Volume2,
 } from 'lucide-react';
+import { PhoneticsChartPanel } from '@/components/PhoneticsChartPanel';
+import { ClickableText } from '@/components/WordLookupProvider';
 import { api } from '@/lib/api';
+import {
+  isConsonantCategory,
+  parseIpaTokens,
+  type EnglishPhonemeItem,
+} from '@/lib/phonetics.data';
 import type {
   DictionaryEntry,
   DictionaryLanguage,
@@ -48,6 +56,9 @@ export function DictionaryView({
 }: DictionaryViewProps) {
   const [stats, setStats] = useState<DictionaryStats | null>(null);
   const [language, setLanguage] = useState<DictionaryLanguage>('en');
+  const [viewMode, setViewMode] = useState<'search' | 'phonetics'>('search');
+  const [selectedIpaPhoneme, setSelectedIpaPhoneme] =
+    useState<EnglishPhonemeItem | null>(null);
   const [selectedLevel, setSelectedLevel] = useState('');
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -142,12 +153,14 @@ export function DictionaryView({
     setQuery('');
     setDebouncedQuery('');
     setSelectedWord(null);
+    setSelectedIpaPhoneme(null);
     setPage(1);
   };
 
   const handleSelectWord = async (word: string) => {
     setLoadingDetail(true);
     setError(null);
+    setSelectedIpaPhoneme(null);
     try {
       const detail = await api.getDictionaryWord(word, true, true, language);
       setSelectedWord(detail);
@@ -241,6 +254,26 @@ export function DictionaryView({
     }
   };
 
+  const parsedIpaTokens = useMemo(() => {
+    if (
+      !selectedWord?.phonetic ||
+      selectedWord.language === 'zh' ||
+      selectedWord.language === 'ja'
+    ) {
+      return [];
+    }
+    return parseIpaTokens(selectedWord.phonetic);
+  }, [selectedWord?.phonetic, selectedWord?.language]);
+
+  const ipaConsonantsCount = useMemo(
+    () => parsedIpaTokens.filter((t) => t.kind === 'consonant').length,
+    [parsedIpaTokens],
+  );
+  const ipaVowelsCount = useMemo(
+    () => parsedIpaTokens.filter((t) => t.kind === 'vowel').length,
+    [parsedIpaTokens],
+  );
+
   const isCurrentLangEmpty =
     stats !== null &&
     (language === 'zh'
@@ -284,42 +317,85 @@ export function DictionaryView({
         )}
       </div>
 
-      {/* Language Switcher */}
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={() => handleSwitchLanguage('en')}
-          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
-            language === 'en'
-              ? 'bg-blue-600 text-white shadow-sm'
-              : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
-          }`}
-        >
-          🇬🇧 {locale === 'vi' ? 'Tiếng Anh (Webster / 370k)' : 'English (Webster)'}
-        </button>
-        <button
-          type="button"
-          onClick={() => handleSwitchLanguage('zh')}
-          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
-            language === 'zh'
-              ? 'bg-rose-600 text-white shadow-sm'
-              : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
-          }`}
-        >
-          🇨🇳 {locale === 'vi' ? 'Tiếng Trung (HSK 1–9)' : 'Chinese (HSK)'}
-        </button>
-        <button
-          type="button"
-          onClick={() => handleSwitchLanguage('ja')}
-          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
-            language === 'ja'
-              ? 'bg-violet-600 text-white shadow-sm'
-              : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
-          }`}
-        >
-          🇯🇵 {locale === 'vi' ? 'Tiếng Nhật (JLPT N5–N1)' : 'Japanese (JLPT)'}
-        </button>
+      {/* Language Switcher + Phonetics Mode Toggle */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => handleSwitchLanguage('en')}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+              language === 'en'
+                ? 'bg-blue-600 text-white shadow-sm'
+                : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            🇬🇧 {locale === 'vi' ? 'Tiếng Anh (Webster / 370k)' : 'English (Webster)'}
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSwitchLanguage('zh')}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+              language === 'zh'
+                ? 'bg-rose-600 text-white shadow-sm'
+                : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            🇨🇳 {locale === 'vi' ? 'Tiếng Trung (HSK 1–9)' : 'Chinese (HSK)'}
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSwitchLanguage('ja')}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+              language === 'ja'
+                ? 'bg-violet-600 text-white shadow-sm'
+                : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            🇯🇵 {locale === 'vi' ? 'Tiếng Nhật (JLPT N5–N1)' : 'Japanese (JLPT)'}
+          </button>
+        </div>
+
+        <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
+          <button
+            type="button"
+            onClick={() => setViewMode('search')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+              viewMode === 'search'
+                ? 'bg-white text-slate-900 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Search className="h-3.5 w-3.5" />
+            {locale === 'vi' ? 'Tra từ điển' : 'Search'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('phonetics')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+              viewMode === 'phonetics'
+                ? 'bg-gradient-to-r from-indigo-600 to-pink-600 text-white shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <AudioLines className="h-3.5 w-3.5" />
+            {locale === 'vi' ? 'Bảng Phụ âm & Nguyên âm' : 'Consonants & Vowels'}
+          </button>
+        </div>
       </div>
+
+      {viewMode === 'phonetics' ? (
+        <PhoneticsChartPanel
+          language={language}
+          locale={locale}
+          onLookupWord={(w) => {
+            setViewMode('search');
+            setQuery(w);
+            void handleSelectWord(w);
+          }}
+          onPracticeSpeech={onPracticeSpeech}
+        />
+      ) : (
+        <>
 
       {/* Empty DB guidance */}
       {isCurrentLangEmpty && (
@@ -768,6 +844,143 @@ export function DictionaryView({
                 </div>
               </div>
 
+              {/* Interactive Consonant & Vowel IPA Breakdown (English) */}
+              {parsedIpaTokens.length > 0 &&
+                (ipaConsonantsCount > 0 || ipaVowelsCount > 0) && (
+                  <div className="rounded-xl bg-indigo-50/50 border border-indigo-100 p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-extrabold text-indigo-900 flex items-center gap-1.5">
+                        <AudioLines className="h-3.5 w-3.5 text-indigo-600" />
+                        {locale === 'vi'
+                          ? 'Phân tích Phụ âm & Nguyên âm (bấm từng âm để xem cách đọc)'
+                          : 'Consonant & Vowel IPA Breakdown (click any sound)'}
+                      </span>
+                      <div className="flex items-center gap-1.5 text-[10px] font-bold">
+                        <span className="rounded-full bg-indigo-100 text-indigo-800 px-2 py-0.5">
+                          {ipaConsonantsCount} Phụ âm
+                        </span>
+                        <span className="rounded-full bg-pink-100 text-pink-800 px-2 py-0.5">
+                          {ipaVowelsCount} Nguyên âm
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1">
+                      {parsedIpaTokens.map((tok, idx) => {
+                        if (tok.kind === 'punctuation') {
+                          if (tok.text === '/' || tok.text === '[' || tok.text === ']') {
+                            return null;
+                          }
+                          return (
+                            <span
+                              key={idx}
+                              className="text-xs font-mono text-slate-400 px-0.5"
+                            >
+                              {tok.text}
+                            </span>
+                          );
+                        }
+                        if (tok.kind === 'stress') {
+                          return (
+                            <span
+                              key={idx}
+                              title={
+                                tok.text === 'ˈ'
+                                  ? 'Trọng âm chính (nhấn mạnh âm tiết sau)'
+                                  : 'Trọng âm phụ'
+                              }
+                              className="text-xs font-black text-amber-600 px-0.5"
+                            >
+                              {tok.text}
+                            </span>
+                          );
+                        }
+                        const active =
+                          selectedIpaPhoneme?.symbol === tok.phoneme?.symbol;
+                        const isCons = tok.kind === 'consonant';
+                        return (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => {
+                              if (!tok.phoneme) return;
+                              setSelectedIpaPhoneme(
+                                active ? null : tok.phoneme,
+                              );
+                              if (!active && tok.phoneme.examples[0]?.word) {
+                                speakFallback(
+                                  tok.phoneme.examples[0].word,
+                                  'en',
+                                  true,
+                                );
+                              }
+                            }}
+                            title={tok.phoneme?.nameVi}
+                            className={`rounded-lg px-2 py-1 text-xs font-mono font-extrabold border transition ${
+                              isCons
+                                ? active
+                                  ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                                  : 'bg-white text-indigo-800 border-indigo-200 hover:bg-indigo-100'
+                                : active
+                                  ? 'bg-pink-600 text-white border-pink-600 shadow-sm'
+                                  : 'bg-white text-pink-700 border-pink-200 hover:bg-pink-100'
+                            }`}
+                          >
+                            {tok.text}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {selectedIpaPhoneme && (
+                      <div className="rounded-xl bg-white border border-indigo-200/80 p-3 space-y-1.5 shadow-sm">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`rounded-lg px-2 py-0.5 text-sm font-black font-mono ${
+                                isConsonantCategory(selectedIpaPhoneme.category)
+                                  ? 'bg-indigo-100 text-indigo-800'
+                                  : 'bg-pink-100 text-pink-800'
+                              }`}
+                            >
+                              /{selectedIpaPhoneme.symbol}/
+                            </span>
+                            <span className="text-xs font-extrabold text-slate-900">
+                              {selectedIpaPhoneme.nameVi}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setViewMode('phonetics')}
+                            className="text-[11px] font-bold text-indigo-600 hover:underline shrink-0"
+                          >
+                            Mở bảng 44 âm →
+                          </button>
+                        </div>
+                        <p className="text-xs text-slate-700 leading-relaxed">
+                          👄 {selectedIpaPhoneme.mouthTipVi}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          <span className="text-[11px] font-semibold text-slate-500">
+                            Ví dụ:
+                          </span>
+                          {selectedIpaPhoneme.examples.map((ex) => (
+                            <button
+                              key={ex.word}
+                              type="button"
+                              onClick={() => speakFallback(ex.word, 'en', true)}
+                              className="inline-flex items-center gap-1 rounded-full bg-slate-100 hover:bg-indigo-100 px-2 py-0.5 text-[11px] font-bold text-slate-800"
+                            >
+                              <Volume2 className="h-3 w-3 text-indigo-600" />
+                              {ex.word} ({ex.ipa})
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
               {/* Vietnamese Meaning Box */}
               <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-4 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
@@ -832,7 +1045,14 @@ export function DictionaryView({
                     {locale === 'vi' ? 'Ví dụ' : 'Example'}
                   </p>
                   <p className="text-sm italic text-slate-700">
-                    &ldquo;{selectedWord.exampleSentence}&rdquo;
+                    &ldquo;
+                    <ClickableText
+                      text={selectedWord.exampleSentence}
+                      language={selectedWord.language || language}
+                      contextSentence={selectedWord.exampleSentence}
+                      wordClassName="underline decoration-dotted decoration-blue-300 underline-offset-4 hover:decoration-pink-500"
+                    />
+                    &rdquo;
                   </p>
                 </div>
               )}
@@ -885,6 +1105,8 @@ export function DictionaryView({
           )}
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }
