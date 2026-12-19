@@ -33,6 +33,7 @@ import type {
   SentencePatternItem,
   SentencePatternsResponse,
   SpeechEvaluation,
+  SrsDeckResponse,
   SrsDueCard,
   TranscribeMediaAudioResponse,
   UserRole,
@@ -418,8 +419,12 @@ export const api = {
     return request(`/curriculum/vocab/${vocabId}`, { method: 'DELETE' }, token);
   },
 
-  getDueCards(token: string, limit = 20): Promise<SrsDueCard[]> {
+  getDueCards(token: string, limit = 50): Promise<SrsDueCard[]> {
     return request<SrsDueCard[]>(`/srs/due?limit=${limit}`, {}, token);
+  },
+
+  getAllSrsCards(token: string, limit = 250): Promise<SrsDeckResponse> {
+    return request<SrsDeckResponse>(`/srs/cards?limit=${limit}`, {}, token);
   },
 
   enrollSrsCard(token: string, vocabId: string): Promise<unknown> {
@@ -437,13 +442,33 @@ export const api = {
     token: string,
     cardId: string,
     quality: number,
+    practiceMode = false,
   ): Promise<unknown> {
     return request(
       `/srs/cards/${cardId}/review`,
       {
         method: 'POST',
-        body: JSON.stringify({ quality }),
+        body: JSON.stringify({ quality, practiceMode }),
       },
+      token,
+    );
+  },
+
+  resetSrsCard(token: string, cardId: string): Promise<SrsDueCard> {
+    return request<SrsDueCard>(
+      `/srs/cards/${cardId}/reset`,
+      { method: 'POST' },
+      token,
+    );
+  },
+
+  deleteSrsCard(
+    token: string,
+    cardId: string,
+  ): Promise<{ deleted: boolean; cardId: string }> {
+    return request<{ deleted: boolean; cardId: string }>(
+      `/srs/cards/${cardId}`,
+      { method: 'DELETE' },
       token,
     );
   },

@@ -295,16 +295,24 @@ export function AppShell() {
     setTab('roleplay');
   }, []);
 
-  const handleRateCard = async (cardId: string, quality: number) => {
-    if (!session) return;
-    await api.reviewSrsCard(session.accessToken, cardId, quality);
-    const [updatedDue, refreshedSummary] = await Promise.all([
-      api.getDueCards(session.accessToken),
-      api.getProgressSummary(session.accessToken),
-    ]);
-    setDueCards(updatedDue);
-    setSummary(refreshedSummary);
-  };
+  const handleRateCard = useCallback(
+    async (cardId: string, quality: number, practiceMode = false) => {
+      if (!session) return;
+      await api.reviewSrsCard(
+        session.accessToken,
+        cardId,
+        quality,
+        practiceMode,
+      );
+      const [updatedDue, refreshedSummary] = await Promise.all([
+        api.getDueCards(session.accessToken),
+        api.getProgressSummary(session.accessToken),
+      ]);
+      setDueCards(updatedDue);
+      setSummary(refreshedSummary);
+    },
+    [session],
+  );
 
   const handleAnalyzeAudio = async (
     targetText: string,
@@ -545,12 +553,13 @@ export function AppShell() {
           {tab === 'srs' && (
             <SrsReviewView
               locale={locale}
+              token={session.accessToken}
               targetLanguage={targetLanguage}
               cards={dueCards}
               onRateCard={handleRateCard}
               onRefreshCards={handleRefreshCards}
               onPracticeSpeech={handlePracticeSpeech}
-              onGoToCurriculum={() => setTab('roleplay')}
+              onGoToCurriculum={() => setTab('dictionary')}
             />
           )}
           {tab === 'dictionary' && (

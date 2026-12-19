@@ -95,6 +95,17 @@ export interface SrsDueCard {
   repetitions: number;
   lapses: number;
   nextReviewAt: string;
+  lastReviewedAt?: string | null;
+}
+
+export interface SrsDeckResponse {
+  cards: SrsDueCard[];
+  stats: {
+    total: number;
+    due: number;
+    learning: number;
+    mastered: number;
+  };
 }
 
 export interface ProgressSummary {

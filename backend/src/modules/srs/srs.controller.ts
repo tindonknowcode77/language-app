@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Post,
@@ -25,7 +26,18 @@ export class SrsController {
     @CurrentUser() user: AuthUserPayload,
     @Query('limit') limit?: number,
   ) {
-    return this.srsService.getDueCards(user.userId, limit ? Number(limit) : 20);
+    return this.srsService.getDueCards(user.userId, limit ? Number(limit) : 50);
+  }
+
+  @Get('cards')
+  getAllCards(
+    @CurrentUser() user: AuthUserPayload,
+    @Query('limit') limit?: number,
+  ) {
+    return this.srsService.getAllCards(
+      user.userId,
+      limit ? Number(limit) : 250,
+    );
   }
 
   @Post('enroll')
@@ -43,5 +55,21 @@ export class SrsController {
     @Body() dto: ReviewCardDto,
   ) {
     return this.srsService.reviewCard(user.userId, cardId, dto);
+  }
+
+  @Post('cards/:cardId/reset')
+  resetCard(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('cardId') cardId: string,
+  ) {
+    return this.srsService.resetCard(user.userId, cardId);
+  }
+
+  @Delete('cards/:cardId')
+  deleteCard(
+    @CurrentUser() user: AuthUserPayload,
+    @Param('cardId') cardId: string,
+  ) {
+    return this.srsService.deleteCard(user.userId, cardId);
   }
 }

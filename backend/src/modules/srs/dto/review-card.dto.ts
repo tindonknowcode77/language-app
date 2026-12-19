@@ -1,4 +1,11 @@
-import { IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
+import {
+  IsBoolean,
+  IsInt,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+} from 'class-validator';
 
 export class ReviewCardDto {
   /**
@@ -13,6 +20,13 @@ export class ReviewCardDto {
   @IsInt()
   @Min(0)
   responseTimeMs?: number;
+
+  /**
+   * When true, user is doing unlimited free-repeat practice outside the due schedule.
+   */
+  @IsOptional()
+  @IsBoolean()
+  practiceMode?: boolean;
 }
 
 export class EnrollCardDto {
