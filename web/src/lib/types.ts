@@ -108,6 +108,23 @@ export interface SrsDeckResponse {
   };
 }
 
+export interface SrsContextQuestion {
+  cardId: string;
+  term: string;
+  phonetic: string;
+  translation: string;
+  language: 'en' | 'zh' | 'ja';
+  settingEmoji: string;
+  settingLabelVi: string;
+  situationVi: string;
+  sentenceWithBlank: string;
+  fullSentence: string;
+  fullSentenceVi: string;
+  options: string[];
+  correctOption: string;
+  usageTipVi: string;
+}
+
 export interface ProgressSummary {
   xp: number;
   streakCount: number;

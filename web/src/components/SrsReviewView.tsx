@@ -5,6 +5,7 @@ import {
   ArrowLeftRight,
   BookOpen,
   CheckCircle2,
+  Clapperboard,
   Eye,
   Flame,
   Gauge,
@@ -12,6 +13,7 @@ import {
   Keyboard,
   Layers,
   ListChecks,
+  Loader2,
   Mic,
   RefreshCw,
   RotateCcw,
@@ -24,9 +26,15 @@ import {
   VolumeX,
   XCircle,
 } from 'lucide-react';
+import { ClickableText } from '@/components/WordLookupProvider';
 import { api } from '@/lib/api';
 import { tr } from '@/lib/i18n';
-import type { Locale, SrsDeckResponse, SrsDueCard } from '@/lib/types';
+import type {
+  Locale,
+  SrsContextQuestion,
+  SrsDeckResponse,
+  SrsDueCard,
+} from '@/lib/types';
 
 interface SrsReviewViewProps {
   locale: Locale;
@@ -43,7 +51,7 @@ interface SrsReviewViewProps {
   onGoToCurriculum: () => void;
 }
 
-type StudyMode = 'flashcard' | 'quiz' | 'typing' | 'deck';
+type StudyMode = 'flashcard' | 'context' | 'quiz' | 'typing' | 'deck';
 type DeckScope = 'due' | 'learning' | 'all' | 'mastered';
 
 function detectCardSpeechLang(text: string, fallback: string): string {
@@ -121,6 +129,16 @@ export function SrsReviewView({
   // Quiz state
   const [quizSelectedId, setQuizSelectedId] = useState<string | null>(null);
   const [quizCorrect, setQuizCorrect] = useState<boolean | null>(null);
+
+  // Real-life Context Quiz state
+  const [contextMap, setContextMap] = useState<
+    Record<string, SrsContextQuestion>
+  >({});
+  const [loadingContext, setLoadingContext] = useState(false);
+  const [contextSelectedOption, setContextSelectedOption] = useState<
+    string | null
+  >(null);
+  const [contextCorrect, setContextCorrect] = useState<boolean | null>(null);
 
   // Typing state
   const [typedAnswer, setTypedAnswer] = useState('');
@@ -322,6 +340,8 @@ export function SrsReviewView({
       setRevealed(false);
       setQuizSelectedId(null);
       setQuizCorrect(null);
+      setContextSelectedOption(null);
+      setContextCorrect(null);
       setTypedAnswer('');
       setTypingHintLevel(0);
       setTypingFeedback('idle');
@@ -367,6 +387,69 @@ export function SrsReviewView({
     [current, quizSelectedId, speak],
   );
 
+  // Batch-load real-life context scenarios for upcoming cards in Context Quiz mode
+  const fetchContextBatch = useCallback(
+    async (cardsToBuild: SrsDueCard[], fresh = false) => {
+      if (cardsToBuild.length === 0) return;
+      setLoadingContext(true);
+      try {
+        const res = await api.generateSrsContextQuiz(token, {
+          cards: cardsToBuild.slice(0, 8).map((c) => ({
+            cardId: c._id,
+            term: c.vocabId?.term || '',
+            translation: c.vocabId?.translation || '',
+            phonetic: c.vocabId?.phonetic || '',
+            exampleSentence: c.vocabId?.exampleSentence || '',
+          })),
+          fresh,
+        });
+        setContextMap((prev) => {
+          const next = { ...prev };
+          for (const q of res.questions) {
+            next[q.cardId] = q;
+          }
+          return next;
+        });
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Không tải được tình huống kiểm tra lúc này.',
+        );
+      } finally {
+        setLoadingContext(false);
+      }
+    },
+    [token],
+  );
+
+  useEffect(() => {
+    if (mode !== 'context' || queue.length === 0 || loadingContext) return;
+    const missing = queue
+      .slice(0, 8)
+      .filter((c) => !contextMap[c._id]);
+    if (missing.length > 0 && !contextMap[queue[0]._id]) {
+      void fetchContextBatch(missing, false);
+    }
+  }, [contextMap, fetchContextBatch, loadingContext, mode, queue]);
+
+  const currentContextQ = current ? contextMap[current._id] ?? null : null;
+
+  const handleContextPick = useCallback(
+    (option: string) => {
+      if (!currentContextQ || contextSelectedOption) return;
+      setContextSelectedOption(option);
+      const isRight =
+        normalizeAnswer(option) ===
+        normalizeAnswer(currentContextQ.correctOption);
+      setContextCorrect(isRight);
+      if (autoSpeak) {
+        speak(currentContextQ.fullSentence, false);
+      }
+    },
+    [autoSpeak, contextSelectedOption, currentContextQ, speak],
+  );
+
   const handleTypingSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!current || typingFeedback !== 'idle') return;
@@ -410,13 +493,28 @@ export function SrsReviewView({
           e.preventDefault();
           advanceQueue(current, quizCorrect ? 'good' : 'again');
         }
+      } else if (mode === 'context' && currentContextQ) {
+        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+        if (!contextSelectedOption) {
+          const idx = ['1', '2', '3', '4'].indexOf(e.key);
+          if (idx >= 0 && currentContextQ.options[idx]) {
+            handleContextPick(currentContextQ.options[idx]);
+          }
+        } else if (e.code === 'Space' || e.key === 'Enter') {
+          e.preventDefault();
+          advanceQueue(current, contextCorrect ? 'good' : 'again');
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     advanceQueue,
+    contextCorrect,
+    contextSelectedOption,
     current,
+    currentContextQ,
+    handleContextPick,
     handleQuizPick,
     mode,
     quizCorrect,
@@ -507,8 +605,8 @@ export function SrsReviewView({
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               {locale === 'vi'
-                ? 'Học dễ nhớ với 3 chế độ (Lật thẻ · Trắc nghiệm · Nghe gõ) — Thẻ quên tự động lặp lại ngay, học lại bao nhiêu vòng tùy thích!'
-                : 'Study easily with Flashcard, Quiz & Typing modes — repeat any cards unlimited times!'}
+                ? 'Học dễ nhớ với 4 chế độ (Lật thẻ · Hoàn cảnh thực tế · Trắc nghiệm · Nghe gõ) — Thẻ quên tự động lặp lại ngay, học lại bao nhiêu vòng tùy thích!'
+                : 'Study easily with Flashcard, Real-Life Context, Quiz & Typing modes — repeat any cards unlimited times!'}
             </p>
           </div>
 
@@ -608,6 +706,14 @@ export function SrsReviewView({
                   label: locale === 'vi' ? 'Lật thẻ' : 'Flashcard',
                 },
                 {
+                  key: 'context' as const,
+                  icon: <Clapperboard className="h-3.5 w-3.5" />,
+                  label:
+                    locale === 'vi'
+                      ? 'Hoàn cảnh thực tế'
+                      : 'Real-Life Context',
+                },
+                {
                   key: 'quiz' as const,
                   icon: <ListChecks className="h-3.5 w-3.5" />,
                   label: locale === 'vi' ? 'Trắc nghiệm 4 đáp án' : 'Quiz',
@@ -631,6 +737,8 @@ export function SrsReviewView({
                   setMode(tab.key);
                   setQuizSelectedId(null);
                   setQuizCorrect(null);
+                  setContextSelectedOption(null);
+                  setContextCorrect(null);
                   setTypingFeedback('idle');
                   setTypedAnswer('');
                   setTypingHintLevel(0);
@@ -643,8 +751,12 @@ export function SrsReviewView({
                 }}
                 className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
                   mode === tab.key
-                    ? 'bg-slate-900 text-white shadow-sm'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    ? tab.key === 'context'
+                      ? 'bg-gradient-to-r from-pink-600 to-indigo-600 text-white shadow-sm'
+                      : 'bg-slate-900 text-white shadow-sm'
+                    : tab.key === 'context'
+                      ? 'bg-pink-50 text-pink-700 border border-pink-200 hover:bg-pink-100'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
               >
                 {tab.icon}
@@ -673,7 +785,7 @@ export function SrsReviewView({
                 {locale === 'vi' ? 'Tự đọc' : 'Auto-TTS'}
               </button>
 
-              {mode !== 'typing' && (
+              {mode !== 'typing' && mode !== 'context' && (
                 <button
                   type="button"
                   onClick={() => {
@@ -1000,6 +1112,20 @@ export function SrsReviewView({
 
                     <button
                       type="button"
+                      onClick={() => {
+                        setContextMap({});
+                        handleRepeatCurrentDeck('context', false);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-2xl bg-pink-50 hover:bg-pink-100 border border-pink-200 px-4 py-2.5 text-xs sm:text-sm font-bold text-pink-800 transition"
+                    >
+                      <Clapperboard className="h-4 w-4" />
+                      {locale === 'vi'
+                        ? '🎬 Kiểm tra Hoàn cảnh thực tế mới'
+                        : '🎬 New Real-Life Scenarios'}
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => handleRepeatCurrentDeck('quiz', false)}
                       className="inline-flex items-center gap-1.5 rounded-2xl bg-blue-50 hover:bg-blue-100 border border-blue-200 px-4 py-2.5 text-xs sm:text-sm font-bold text-blue-800 transition"
                     >
@@ -1215,6 +1341,252 @@ export function SrsReviewView({
                     </button>
                   </div>
                 </div>
+              )}
+            </div>
+          ) : mode === 'context' ? (
+            /* ==================== MODE 2: REAL-LIFE CONTEXT SCENARIO QUIZ ==================== */
+            <div className="rounded-3xl bg-white border border-slate-200 p-6 sm:p-8 shadow-sm space-y-5">
+              {loadingContext && !currentContextQ ? (
+                <div className="py-12 text-center space-y-3">
+                  <Loader2 className="h-7 w-7 animate-spin text-pink-600 mx-auto" />
+                  <p className="text-sm font-bold text-slate-700">
+                    {locale === 'vi'
+                      ? 'Đang dựng hoàn cảnh giao tiếp thực tế cho các thẻ của bạn...'
+                      : 'Generating real-life situations for your flashcards...'}
+                  </p>
+                  <p className="text-xs text-slate-400">
+                    {locale === 'vi'
+                      ? 'AI đang tạo bối cảnh đời thực để bạn hình dung và nhớ từ ngay lập tức'
+                      : 'Creating vivid everyday scenarios so you picture how each word is used'}
+                  </p>
+                </div>
+              ) : !currentContextQ ? (
+                <div className="py-10 text-center space-y-3">
+                  <p className="text-sm font-semibold text-slate-600">
+                    Chưa tải được hoàn cảnh cho thẻ này.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void fetchContextBatch(queue.slice(0, 8), true)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-pink-600 text-white px-4 py-2 text-xs font-bold hover:bg-pink-700"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" /> Tạo lại tình huống
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {/* Top Setting Badge & Fresh Scenario Button */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-pink-50 to-indigo-50 border border-pink-200/80 px-3.5 py-1 text-xs font-extrabold text-pink-800">
+                      <span>{currentContextQ.settingEmoji}</span>
+                      <span>
+                        {locale === 'vi' ? 'Hoàn cảnh:' : 'Setting:'}{' '}
+                        {currentContextQ.settingLabelVi}
+                      </span>
+                    </span>
+
+                    <button
+                      type="button"
+                      disabled={loadingContext}
+                      onClick={() => {
+                        setContextSelectedOption(null);
+                        setContextCorrect(null);
+                        void fetchContextBatch([current], true);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-full bg-slate-100 hover:bg-slate-200 px-3 py-1 text-[11px] font-bold text-slate-600 transition disabled:opacity-50"
+                      title="Tạo một tình huống đời thực khác cho cùng từ này"
+                    >
+                      <RefreshCw
+                        className={`h-3 w-3 ${loadingContext ? 'animate-spin' : ''}`}
+                      />
+                      {locale === 'vi' ? 'Đổi hoàn cảnh khác' : 'New Scenario'}
+                    </button>
+                  </div>
+
+                  {/* Vivid Vietnamese Situation Card */}
+                  <div className="rounded-2xl bg-amber-50/80 border border-amber-200/80 p-4 space-y-1">
+                    <p className="text-[11px] font-extrabold uppercase tracking-wide text-amber-800">
+                      🎬{' '}
+                      {locale === 'vi'
+                        ? 'Hãy hình dung tình huống này:'
+                        : 'Picture this real-life moment:'}
+                    </p>
+                    <p className="text-sm sm:text-base font-semibold text-amber-950 leading-relaxed">
+                      {currentContextQ.situationVi}
+                    </p>
+                  </div>
+
+                  {/* Dialogue Sentence with Highlighted Blank (or Filled Answer) */}
+                  <div className="rounded-2xl bg-slate-50 border border-slate-200/90 p-5 text-center space-y-2.5">
+                    <p className="text-lg sm:text-xl font-extrabold text-slate-900 leading-relaxed">
+                      {contextSelectedOption ? (
+                        <ClickableText
+                          text={currentContextQ.fullSentence}
+                          language={currentContextQ.language}
+                          contextSentence={currentContextQ.fullSentence}
+                          wordClassName="underline decoration-dotted decoration-slate-300 underline-offset-4 hover:decoration-pink-500"
+                        />
+                      ) : (
+                        currentContextQ.sentenceWithBlank
+                          .split(/(_{3,})/g)
+                          .map((part, i) =>
+                            /^_{3,}$/.test(part) ? (
+                              <span
+                                key={i}
+                                className="inline-block align-baseline mx-1 rounded-xl border-2 border-dashed border-pink-400 bg-pink-50 px-4 py-0.5 text-pink-600 font-black"
+                              >
+                                ???
+                              </span>
+                            ) : (
+                              <ClickableText
+                                key={i}
+                                text={part}
+                                language={currentContextQ.language}
+                                contextSentence={currentContextQ.fullSentence}
+                                wordClassName="underline decoration-dotted decoration-slate-300 underline-offset-4 hover:decoration-pink-500"
+                              />
+                            ),
+                          )
+                      )}
+                    </p>
+
+                    {contextSelectedOption ? (
+                      <div className="space-y-2 pt-1">
+                        <p className="text-xs sm:text-sm font-semibold text-emerald-800">
+                          🇻🇳 {currentContextQ.fullSentenceVi}
+                        </p>
+                        <div className="flex flex-wrap justify-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              speak(currentContextQ.fullSentence, false)
+                            }
+                            className="inline-flex items-center gap-1 rounded-full bg-blue-50 hover:bg-blue-100 px-3 py-1 text-xs font-bold text-blue-700"
+                          >
+                            <Volume2 className="h-3.5 w-3.5" /> Nghe cả câu 1x
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              speak(currentContextQ.fullSentence, true)
+                            }
+                            className="inline-flex items-center gap-1 rounded-full bg-slate-200/70 hover:bg-slate-200 px-2.5 py-1 text-xs font-bold text-slate-700"
+                          >
+                            0.7x
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onPracticeSpeech(currentContextQ.fullSentence)
+                            }
+                            className="inline-flex items-center gap-1 rounded-full bg-pink-50 hover:bg-pink-100 px-3 py-1 text-xs font-bold text-pink-700"
+                          >
+                            <Mic className="h-3.5 w-3.5" /> Tập nói câu này
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-slate-400">
+                        👆 Bấm vào từ bất kỳ trong câu để tra nghĩa · Chọn từ đúng điền vào ô trống (Phím 1–4)
+                      </p>
+                    )}
+                  </div>
+
+                  {/* 4 Choices */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {currentContextQ.options.map((opt, idx) => {
+                      const isPicked = contextSelectedOption === opt;
+                      const isRightOpt =
+                        normalizeAnswer(opt) ===
+                        normalizeAnswer(currentContextQ.correctOption);
+
+                      let cls =
+                        'bg-white border-slate-200 text-slate-800 hover:border-pink-400 hover:bg-pink-50/40';
+                      if (contextSelectedOption) {
+                        if (isRightOpt) {
+                          cls =
+                            'bg-emerald-50 border-emerald-500 text-emerald-900 ring-2 ring-emerald-200';
+                        } else if (isPicked && !isRightOpt) {
+                          cls =
+                            'bg-rose-50 border-rose-500 text-rose-900 ring-2 ring-rose-200';
+                        } else {
+                          cls = 'bg-slate-50/60 border-slate-200 text-slate-400';
+                        }
+                      }
+
+                      return (
+                        <button
+                          key={`${opt}-${idx}`}
+                          type="button"
+                          disabled={Boolean(contextSelectedOption)}
+                          onClick={() => handleContextPick(opt)}
+                          className={`rounded-2xl border p-3.5 text-left transition flex items-center gap-3 ${cls}`}
+                        >
+                          <span className="shrink-0 h-6 w-6 rounded-full bg-slate-100 border border-slate-200 text-xs font-extrabold flex items-center justify-center text-slate-600">
+                            {idx + 1}
+                          </span>
+                          <span className="text-sm sm:text-base font-extrabold">
+                            {opt}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Explanation + Next Button */}
+                  {contextSelectedOption && (
+                    <div
+                      className={`rounded-2xl p-4 space-y-2.5 ${
+                        contextCorrect
+                          ? 'bg-emerald-50 border border-emerald-200'
+                          : 'bg-rose-50 border border-rose-200'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-xs sm:text-sm font-extrabold">
+                          {contextCorrect ? (
+                            <>
+                              <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
+                              <span className="text-emerald-900">
+                                Chính xác! “{currentContextQ.correctOption}” (
+                                {currentContextQ.translation})
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <XCircle className="h-5 w-5 text-rose-600 shrink-0" />
+                              <span className="text-rose-900">
+                                Đáp án đúng là “{currentContextQ.correctOption}”
+                                ({currentContextQ.translation}) — sẽ lặp lại sau
+                                2 câu!
+                              </span>
+                            </>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            advanceQueue(
+                              current,
+                              contextCorrect ? 'good' : 'again',
+                            )
+                          }
+                          className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 text-xs font-extrabold transition shrink-0"
+                        >
+                          {locale === 'vi' ? 'Câu tiếp (Enter) →' : 'Next →'}
+                        </button>
+                      </div>
+
+                      {currentContextQ.usageTipVi && (
+                        <p className="text-xs text-slate-700 leading-relaxed bg-white/80 rounded-xl px-3 py-2 border border-white">
+                          💡 <span className="font-bold">Mẹo hiểu nhanh:</span>{' '}
+                          {currentContextQ.usageTipVi}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </>
               )}
             </div>
           ) : mode === 'quiz' ? (

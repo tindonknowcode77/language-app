@@ -13,7 +13,11 @@ import {
   CurrentUser,
 } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
-import { EnrollCardDto, ReviewCardDto } from './dto/review-card.dto';
+import {
+  EnrollCardDto,
+  GenerateContextQuizDto,
+  ReviewCardDto,
+} from './dto/review-card.dto';
 import { SrsService } from './srs.service';
 
 @UseGuards(JwtAuthGuard)
@@ -71,5 +75,10 @@ export class SrsController {
     @Param('cardId') cardId: string,
   ) {
     return this.srsService.deleteCard(user.userId, cardId);
+  }
+
+  @Post('context-quiz')
+  generateContextQuiz(@Body() dto: GenerateContextQuizDto) {
+    return this.srsService.generateContextQuiz(dto);
   }
 }

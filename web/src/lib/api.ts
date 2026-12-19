@@ -33,6 +33,7 @@ import type {
   SentencePatternItem,
   SentencePatternsResponse,
   SpeechEvaluation,
+  SrsContextQuestion,
   SrsDeckResponse,
   SrsDueCard,
   TranscribeMediaAudioResponse,
@@ -469,6 +470,29 @@ export const api = {
     return request<{ deleted: boolean; cardId: string }>(
       `/srs/cards/${cardId}`,
       { method: 'DELETE' },
+      token,
+    );
+  },
+
+  generateSrsContextQuiz(
+    token: string,
+    body: {
+      cards: Array<{
+        cardId: string;
+        term: string;
+        translation: string;
+        phonetic?: string;
+        exampleSentence?: string;
+      }>;
+      fresh?: boolean;
+    },
+  ): Promise<{ questions: SrsContextQuestion[] }> {
+    return request<{ questions: SrsContextQuestion[] }>(
+      '/srs/context-quiz',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
       token,
     );
   },
