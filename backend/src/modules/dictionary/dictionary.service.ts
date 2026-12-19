@@ -1106,7 +1106,8 @@ Return ONLY valid JSON with these exact keys:
         : entry.definition || entry.displayWord;
     const preferredTranslation = entry.definitionVi?.trim() || shortEnglish;
 
-    const tags = ['dictionary', entry.source, ...(entry.levels ?? [])];
+    const langTag = `lang:${entry.language || 'en'}`;
+    const tags = ['dictionary', langTag, entry.source, ...(entry.levels ?? [])];
     const vocab = await this.vocabModel
       .findOneAndUpdate(
         { lessonId: null, term: entry.displayWord, phonetic: entry.phonetic || '' },

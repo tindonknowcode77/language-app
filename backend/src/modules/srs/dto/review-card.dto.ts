@@ -56,6 +56,10 @@ export class ContextQuizCardInputDto {
   @IsOptional()
   @IsString()
   exampleSentence?: string;
+
+  @IsOptional()
+  @IsString()
+  language?: 'en' | 'zh' | 'ja';
 }
 
 export class GenerateContextQuizDto {

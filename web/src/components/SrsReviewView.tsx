@@ -32,7 +32,6 @@ import { tr } from '@/lib/i18n';
 import type {
   Locale,
   SrsContextQuestion,
-  SrsDeckResponse,
   SrsDueCard,
 } from '@/lib/types';
 
@@ -53,8 +52,99 @@ interface SrsReviewViewProps {
 
 type StudyMode = 'flashcard' | 'context' | 'quiz' | 'typing' | 'deck';
 type DeckScope = 'due' | 'learning' | 'all' | 'mastered';
+type SrsLanguageFilter = 'en' | 'zh' | 'ja' | 'all';
 
-function detectCardSpeechLang(text: string, fallback: string): string {
+function classifyCardLanguage(card: SrsDueCard): 'en' | 'zh' | 'ja' {
+  const tags = (card.vocabId?.tags || []).map((t) => String(t).toLowerCase());
+  if (
+    tags.some(
+      (t) =>
+        t === 'lang:ja' ||
+        t === 'jlpt' ||
+        /^n[1-5]$/.test(t) ||
+        t.startsWith('pat-ja-') ||
+        t.startsWith('ja-'),
+    )
+  ) {
+    return 'ja';
+  }
+  if (
+    tags.some(
+      (t) =>
+        t === 'lang:zh' ||
+        t === 'hsk' ||
+        t.startsWith('hsk') ||
+        t.startsWith('pat-zh-') ||
+        t.startsWith('zh-'),
+    )
+  ) {
+    return 'zh';
+  }
+  if (
+    tags.some(
+      (t) =>
+        t === 'lang:en' ||
+        t === 'webster' ||
+        t === 'wordlist' ||
+        t.startsWith('pat-en-') ||
+        t.startsWith('en-'),
+    )
+  ) {
+    return 'en';
+  }
+
+  const term = card.vocabId?.term || '';
+  const phonetic = card.vocabId?.phonetic || '';
+  if (/[\u3040-\u30ff]/.test(term) || /[\u3040-\u30ff]/.test(phonetic)) {
+    return 'ja';
+  }
+  if (
+    /[\u4e00-\u9fff]/.test(term) ||
+    /[āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]/.test(phonetic)
+  ) {
+    return 'zh';
+  }
+  return 'en';
+}
+
+function getLangSpeechCode(lang: 'en' | 'zh' | 'ja'): string {
+  if (lang === 'ja') return 'ja-JP';
+  if (lang === 'zh') return 'zh-CN';
+  return 'en-US';
+}
+
+function getLangMeta(lang: 'en' | 'zh' | 'ja'): {
+  flag: string;
+  labelVi: string;
+  badgeCls: string;
+} {
+  if (lang === 'zh') {
+    return {
+      flag: '🇨🇳',
+      labelVi: 'Tiếng Trung',
+      badgeCls: 'bg-rose-50 text-rose-700 border-rose-200',
+    };
+  }
+  if (lang === 'ja') {
+    return {
+      flag: '🇯🇵',
+      labelVi: 'Tiếng Nhật',
+      badgeCls: 'bg-violet-50 text-violet-700 border-violet-200',
+    };
+  }
+  return {
+    flag: '🇺🇸',
+    labelVi: 'Tiếng Anh',
+    badgeCls: 'bg-blue-50 text-blue-700 border-blue-200',
+  };
+}
+
+function detectCardSpeechLang(
+  text: string,
+  fallback: string,
+  cardLang?: 'en' | 'zh' | 'ja',
+): string {
+  if (cardLang) return getLangSpeechCode(cardLang);
   if (/[\u3040-\u30ff]/.test(text)) return 'ja-JP';
   if (/[\u4e00-\u9fff]/.test(text)) return 'zh-CN';
   if (fallback === 'zh') return 'zh-CN';
@@ -99,16 +189,11 @@ export function SrsReviewView({
   onGoToCurriculum,
 }: SrsReviewViewProps) {
   const [allCards, setAllCards] = useState<SrsDueCard[]>(dueCardsProp);
-  const [deckStats, setDeckStats] = useState<SrsDeckResponse['stats']>({
-    total: dueCardsProp.length,
-    due: dueCardsProp.length,
-    learning: dueCardsProp.length,
-    mastered: 0,
-  });
   const [loadingDeck, setLoadingDeck] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   // Study controls
+  const [languageFilter, setLanguageFilter] = useState<SrsLanguageFilter>('en');
   const [mode, setMode] = useState<StudyMode>('flashcard');
   const [scope, setScope] = useState<DeckScope>('due');
   const [reverseDirection, setReverseDirection] = useState(false);
@@ -155,7 +240,7 @@ export function SrsReviewView({
   const typingInputRef = useRef<HTMLInputElement | null>(null);
 
   const speak = useCallback(
-    (text: string, slow = false) => {
+    (text: string, slow = false, cardLang?: 'en' | 'zh' | 'ja') => {
       if (
         !text ||
         typeof window === 'undefined' ||
@@ -165,12 +250,60 @@ export function SrsReviewView({
       }
       window.speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(text);
-      u.lang = detectCardSpeechLang(text, targetLanguage);
+      u.lang = detectCardSpeechLang(text, targetLanguage, cardLang);
       u.rate = slow ? 0.68 : 0.94;
       window.speechSynthesis.speak(u);
     },
     [targetLanguage],
   );
+
+  const filterByLanguage = useCallback(
+    (list: SrsDueCard[], lang: SrsLanguageFilter): SrsDueCard[] => {
+      if (lang === 'all') return list;
+      return list.filter((c) => classifyCardLanguage(c) === lang);
+    },
+    [],
+  );
+
+  const langCounts = useMemo(() => {
+    let en = 0;
+    let zh = 0;
+    let ja = 0;
+    for (const c of allCards) {
+      const l = classifyCardLanguage(c);
+      if (l === 'zh') zh += 1;
+      else if (l === 'ja') ja += 1;
+      else en += 1;
+    }
+    return { en, zh, ja, all: allCards.length };
+  }, [allCards]);
+
+  const langCards = useMemo(
+    () => filterByLanguage(allCards, languageFilter),
+    [allCards, filterByLanguage, languageFilter],
+  );
+
+  const langStats = useMemo(() => {
+    const nowMs = Date.now();
+    let due = 0;
+    let learning = 0;
+    let mastered = 0;
+    for (const c of langCards) {
+      const dueNow = new Date(c.nextReviewAt).getTime() <= nowMs;
+      if (dueNow) due += 1;
+      if (c.repetitions >= 2 && c.intervalDays >= 6 && !dueNow) {
+        mastered += 1;
+      } else {
+        learning += 1;
+      }
+    }
+    return {
+      total: langCards.length,
+      due,
+      learning,
+      mastered,
+    };
+  }, [langCards]);
 
   const filterByScope = useCallback(
     (list: SrsDueCard[], targetScope: DeckScope): SrsDueCard[] => {
@@ -231,17 +364,45 @@ export function SrsReviewView({
       try {
         const res = await api.getAllSrsCards(token, 250);
         setAllCards(res.cards);
-        setDeckStats(res.stats);
 
         if (!preserveQueue) {
+          let nextLang: SrsLanguageFilter = languageFilter;
           let nextScope: DeckScope = scope;
           if (!hasInitializedScopeRef.current) {
             hasInitializedScopeRef.current = true;
-            // If no due cards right now, automatically open ALL cards so user can study immediately!
-            nextScope = res.stats.due > 0 ? 'due' : 'all';
+            const pref: 'en' | 'zh' | 'ja' =
+              targetLanguage === 'zh'
+                ? 'zh'
+                : targetLanguage === 'ja'
+                  ? 'ja'
+                  : 'en';
+            const byLang = {
+              en: filterByLanguage(res.cards, 'en'),
+              zh: filterByLanguage(res.cards, 'zh'),
+              ja: filterByLanguage(res.cards, 'ja'),
+            };
+            if (byLang[pref].length > 0) {
+              nextLang = pref;
+            } else if (byLang.en.length > 0) {
+              nextLang = 'en';
+            } else if (byLang.zh.length > 0) {
+              nextLang = 'zh';
+            } else if (byLang.ja.length > 0) {
+              nextLang = 'ja';
+            } else {
+              nextLang = pref;
+            }
+            setLanguageFilter(nextLang);
+            const initLangCards = filterByLanguage(res.cards, nextLang);
+            const hasDue =
+              filterByScope(initLangCards, 'due').length > 0;
+            nextScope = hasDue ? 'due' : 'all';
             setScope(nextScope);
           }
-          const scoped = filterByScope(res.cards, nextScope);
+          const scoped = filterByScope(
+            filterByLanguage(res.cards, nextLang),
+            nextScope,
+          );
           startRoundWithCards(scoped, { shuffle: false });
         }
       } catch (err) {
@@ -251,13 +412,25 @@ export function SrsReviewView({
         // Fallback to dueCardsProp
         if (!preserveQueue && dueCardsProp.length > 0) {
           setAllCards(dueCardsProp);
-          startRoundWithCards(dueCardsProp, { shuffle: false });
+          startRoundWithCards(
+            filterByLanguage(dueCardsProp, languageFilter),
+            { shuffle: false },
+          );
         }
       } finally {
         setLoadingDeck(false);
       }
     },
-    [dueCardsProp, filterByScope, scope, startRoundWithCards, token],
+    [
+      dueCardsProp,
+      filterByLanguage,
+      filterByScope,
+      languageFilter,
+      scope,
+      startRoundWithCards,
+      targetLanguage,
+      token,
+    ],
   );
 
   useEffect(() => {
@@ -265,9 +438,21 @@ export function SrsReviewView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
+  const handleSelectLanguage = (nextLang: SrsLanguageFilter) => {
+    setLanguageFilter(nextLang);
+    setContextSelectedOption(null);
+    setContextCorrect(null);
+    const nextLangCards = filterByLanguage(allCards, nextLang);
+    const dueCount = filterByScope(nextLangCards, 'due').length;
+    const nextScope: DeckScope = dueCount > 0 ? 'due' : 'all';
+    setScope(nextScope);
+    const scoped = filterByScope(nextLangCards, nextScope);
+    startRoundWithCards(scoped, { shuffle: nextScope !== 'due' });
+  };
+
   const handleSelectScope = (nextScope: DeckScope) => {
     setScope(nextScope);
-    const scoped = filterByScope(allCards, nextScope);
+    const scoped = filterByScope(langCards, nextScope);
     startRoundWithCards(scoped, { shuffle: nextScope !== 'due' });
     if (mode === 'deck') {
       setMode('flashcard');
@@ -283,12 +468,13 @@ export function SrsReviewView({
   // Auto-speak when a new card arrives in Flashcard/Quiz/Typing
   useEffect(() => {
     if (!current || mode === 'deck' || !autoSpeak) return;
+    const cLang = classifyCardLanguage(current);
     if (mode === 'flashcard' && !reverseDirection) {
-      speak(current.vocabId?.term ?? '', false);
+      speak(current.vocabId?.term ?? '', false, cLang);
     } else if (mode === 'quiz' && !reverseDirection) {
-      speak(current.vocabId?.term ?? '', false);
+      speak(current.vocabId?.term ?? '', false, cLang);
     } else if (mode === 'typing') {
-      speak(current.vocabId?.term ?? '', false);
+      speak(current.vocabId?.term ?? '', false, cLang);
       setTimeout(() => typingInputRef.current?.focus(), 60);
     }
   }, [current?._id, mode, reverseDirection, autoSpeak, speak]);
@@ -351,7 +537,6 @@ export function SrsReviewView({
         .then(() => api.getAllSrsCards(token, 250))
         .then((fresh) => {
           setAllCards(fresh.cards);
-          setDeckStats(fresh.stats);
         })
         .catch(() => {
           // Non-fatal background sync error
@@ -360,17 +545,18 @@ export function SrsReviewView({
     [isPracticeMode, onRateCard, token],
   );
 
-  // Build 4 multiple-choice options for Quiz mode
+  // Build 4 multiple-choice options for Quiz mode (strictly same language!)
   const quizOptions = useMemo(() => {
     if (!current || mode !== 'quiz') return [];
-    const others = shuffleArray(
-      allCards.filter(
-        (c) =>
-          c._id !== current._id &&
-          (c.vocabId?.translation || '').trim().toLowerCase() !==
-            (current.vocabId?.translation || '').trim().toLowerCase(),
-      ),
-    ).slice(0, 3);
+    const currentLang = classifyCardLanguage(current);
+    const sameLangPool = allCards.filter(
+      (c) =>
+        c._id !== current._id &&
+        classifyCardLanguage(c) === currentLang &&
+        (c.vocabId?.translation || '').trim().toLowerCase() !==
+          (current.vocabId?.translation || '').trim().toLowerCase(),
+    );
+    const others = shuffleArray(sameLangPool).slice(0, 3);
     return shuffleArray([current, ...others]);
   }, [allCards, current, mode]);
 
@@ -381,7 +567,7 @@ export function SrsReviewView({
       const isRight = picked._id === current._id;
       setQuizCorrect(isRight);
       if (isRight) {
-        speak(current.vocabId?.term ?? '', false);
+        speak(current.vocabId?.term ?? '', false, classifyCardLanguage(current));
       }
     },
     [current, quizSelectedId, speak],
@@ -400,6 +586,7 @@ export function SrsReviewView({
             translation: c.vocabId?.translation || '',
             phonetic: c.vocabId?.phonetic || '',
             exampleSentence: c.vocabId?.exampleSentence || '',
+            language: classifyCardLanguage(c),
           })),
           fresh,
         });
@@ -444,7 +631,7 @@ export function SrsReviewView({
         normalizeAnswer(currentContextQ.correctOption);
       setContextCorrect(isRight);
       if (autoSpeak) {
-        speak(currentContextQ.fullSentence, false);
+        speak(currentContextQ.fullSentence, false, currentContextQ.language);
       }
     },
     [autoSpeak, contextSelectedOption, currentContextQ, speak],
@@ -459,7 +646,7 @@ export function SrsReviewView({
 
     if (actual === expected) {
       setTypingFeedback('correct');
-      speak(current.vocabId?.term ?? '', false);
+      speak(current.vocabId?.term ?? '', false, classifyCardLanguage(current));
     } else {
       setTypingFeedback('wrong');
     }
@@ -552,13 +739,13 @@ export function SrsReviewView({
     targetMode?: StudyMode,
     onlyMissed = false,
   ) => {
-    let source = filterByScope(allCards, scope);
+    let source = filterByScope(langCards, scope);
     if (onlyMissed && missedIdsInRound.length > 0) {
       const missedSet = new Set(missedIdsInRound);
-      source = allCards.filter((c) => missedSet.has(c._id));
+      source = langCards.filter((c) => missedSet.has(c._id));
     }
     if (source.length === 0) {
-      source = allCards;
+      source = langCards;
       setScope('all');
     }
     if (targetMode) setMode(targetMode);
@@ -567,14 +754,14 @@ export function SrsReviewView({
 
   const filteredDeckCards = useMemo(() => {
     const q = deckSearch.trim().toLowerCase();
-    if (!q) return allCards;
-    return allCards.filter(
+    if (!q) return langCards;
+    return langCards.filter(
       (c) =>
         (c.vocabId?.term || '').toLowerCase().includes(q) ||
         (c.vocabId?.translation || '').toLowerCase().includes(q) ||
         (c.vocabId?.phonetic || '').toLowerCase().includes(q),
     );
-  }, [allCards, deckSearch]);
+  }, [deckSearch, langCards]);
 
   const roundProgressPct =
     initialRoundSize > 0
@@ -633,14 +820,75 @@ export function SrsReviewView({
           </div>
         </div>
 
-        {/* 4 Scope Cards (Click any to study immediately — no waiting till tomorrow!) */}
+        {/* 3 Separate Language Decks: English · Chinese · Japanese (+ All) */}
+        <div className="flex flex-wrap items-center gap-2">
+          {(
+            [
+              {
+                key: 'en' as const,
+                label: '🇺🇸 Tiếng Anh',
+                count: langCounts.en,
+                activeCls: 'bg-blue-600 text-white border-blue-600 shadow-sm',
+                idleCls:
+                  'bg-white border-slate-200 text-slate-700 hover:bg-blue-50 hover:border-blue-200',
+              },
+              {
+                key: 'zh' as const,
+                label: '🇨🇳 Tiếng Trung',
+                count: langCounts.zh,
+                activeCls: 'bg-rose-600 text-white border-rose-600 shadow-sm',
+                idleCls:
+                  'bg-white border-slate-200 text-slate-700 hover:bg-rose-50 hover:border-rose-200',
+              },
+              {
+                key: 'ja' as const,
+                label: '🇯🇵 Tiếng Nhật',
+                count: langCounts.ja,
+                activeCls:
+                  'bg-violet-600 text-white border-violet-600 shadow-sm',
+                idleCls:
+                  'bg-white border-slate-200 text-slate-700 hover:bg-violet-50 hover:border-violet-200',
+              },
+              {
+                key: 'all' as const,
+                label: '🌐 Tất cả 3 tiếng',
+                count: langCounts.all,
+                activeCls: 'bg-slate-900 text-white border-slate-900 shadow-sm',
+                idleCls:
+                  'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100',
+              },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.key}
+              type="button"
+              onClick={() => handleSelectLanguage(opt.key)}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-extrabold transition ${
+                languageFilter === opt.key ? opt.activeCls : opt.idleCls
+              }`}
+            >
+              <span>{opt.label}</span>
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${
+                  languageFilter === opt.key
+                    ? 'bg-white/25 text-white'
+                    : 'bg-slate-100 text-slate-600'
+                }`}
+              >
+                {opt.count}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        {/* 4 Scope Cards (Counts scoped to selected language!) */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {(
             [
               {
                 key: 'due' as const,
                 label: locale === 'vi' ? 'Đến hạn hôm nay' : 'Due Today',
-                count: deckStats.due,
+                count: langStats.due,
                 activeCls: 'bg-rose-600 text-white border-rose-600 shadow-sm',
                 idleCls:
                   'bg-rose-50/70 text-rose-800 border-rose-200/80 hover:bg-rose-100/70',
@@ -648,7 +896,7 @@ export function SrsReviewView({
               {
                 key: 'learning' as const,
                 label: locale === 'vi' ? 'Đang học / Hay quên' : 'Learning',
-                count: deckStats.learning,
+                count: langStats.learning,
                 activeCls:
                   'bg-amber-500 text-white border-amber-500 shadow-sm',
                 idleCls:
@@ -657,7 +905,7 @@ export function SrsReviewView({
               {
                 key: 'all' as const,
                 label: locale === 'vi' ? 'Tất cả (Học vô hạn)' : 'All Cards',
-                count: deckStats.total,
+                count: langStats.total,
                 activeCls:
                   'bg-indigo-600 text-white border-indigo-600 shadow-sm',
                 idleCls:
@@ -666,7 +914,7 @@ export function SrsReviewView({
               {
                 key: 'mastered' as const,
                 label: locale === 'vi' ? 'Đã thuộc (Ôn lại)' : 'Mastered',
-                count: deckStats.mastered,
+                count: langStats.mastered,
                 activeCls:
                   'bg-emerald-600 text-white border-emerald-600 shadow-sm',
                 idleCls:
@@ -726,7 +974,7 @@ export function SrsReviewView({
                 {
                   key: 'deck' as const,
                   icon: <BookOpen className="h-3.5 w-3.5" />,
-                  label: `${locale === 'vi' ? 'Sổ từ' : 'My Deck'} (${allCards.length})`,
+                  label: `${locale === 'vi' ? 'Sổ từ' : 'My Deck'} (${langCards.length})`,
                 },
               ] as const
             ).map((tab) => (
@@ -742,9 +990,9 @@ export function SrsReviewView({
                   setTypingFeedback('idle');
                   setTypedAnswer('');
                   setTypingHintLevel(0);
-                  if (tab.key !== 'deck' && queue.length === 0 && allCards.length > 0) {
-                    const scoped = filterByScope(allCards, scope);
-                    startRoundWithCards(scoped.length > 0 ? scoped : allCards, {
+                  if (tab.key !== 'deck' && queue.length === 0 && langCards.length > 0) {
+                    const scoped = filterByScope(langCards, scope);
+                    startRoundWithCards(scoped.length > 0 ? scoped : langCards, {
                       shuffle: true,
                     });
                   }
@@ -845,13 +1093,13 @@ export function SrsReviewView({
               />
             </div>
 
-            {allCards.length > 0 && (
+            {langCards.length > 0 && (
               <button
                 type="button"
                 onClick={() => {
                   setScope('all');
                   setMode('flashcard');
-                  startRoundWithCards(allCards, {
+                  startRoundWithCards(langCards, {
                     shuffle: true,
                     incrementRound: true,
                   });
@@ -860,8 +1108,8 @@ export function SrsReviewView({
               >
                 <Shuffle className="h-3.5 w-3.5" />
                 {locale === 'vi'
-                  ? `Ôn lại cả ${allCards.length} từ ngay`
-                  : `Drill all ${allCards.length} cards`}
+                  ? `Ôn lại cả ${langCards.length} từ ngay`
+                  : `Drill all ${langCards.length} cards`}
               </button>
             )}
           </div>
@@ -869,22 +1117,30 @@ export function SrsReviewView({
           {filteredDeckCards.length === 0 ? (
             <div className="py-12 text-center space-y-3">
               <p className="text-sm font-bold text-slate-600">
-                {allCards.length === 0
+                {langCards.length === 0
                   ? locale === 'vi'
-                    ? 'Sổ từ SRS của bạn chưa có thẻ nào. Hãy lưu từ ở Từ điển, Mẫu câu nói hoặc bấm vào từ khi hội thoại nhé!'
-                    : 'No SRS cards yet. Save words from Dictionary, Patterns, or Tap-to-Translate!'
+                    ? `Bạn chưa lưu thẻ ${
+                        languageFilter === 'zh'
+                          ? 'Tiếng Trung'
+                          : languageFilter === 'ja'
+                            ? 'Tiếng Nhật'
+                            : languageFilter === 'en'
+                              ? 'Tiếng Anh'
+                              : ''
+                      } nào. Hãy vào Từ điển hoặc Mẫu câu nói để bấm "+ Lưu SRS" nhé!`
+                    : 'No SRS cards saved for this language yet!'
                   : locale === 'vi'
                     ? 'Không tìm thấy thẻ nào khớp từ khóa.'
                     : 'No cards match your search.'}
               </p>
-              {allCards.length === 0 && (
+              {langCards.length === 0 && (
                 <button
                   type="button"
                   onClick={onGoToCurriculum}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700"
                 >
                   <BookOpen className="h-4 w-4" />
-                  {locale === 'vi' ? 'Đi học & lưu từ mới' : 'Go learn words'}
+                  {locale === 'vi' ? 'Mở Từ điển lưu từ mới' : 'Go learn words'}
                 </button>
               )}
             </div>
@@ -892,6 +1148,8 @@ export function SrsReviewView({
             <div className="divide-y divide-slate-100 max-h-[520px] overflow-y-auto">
               {filteredDeckCards.map((card) => {
                 const status = getCardStatus(card);
+                const cardLang = classifyCardLanguage(card);
+                const langMeta = getLangMeta(cardLang);
                 return (
                   <div
                     key={card._id}
@@ -899,6 +1157,11 @@ export function SrsReviewView({
                   >
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${langMeta.badgeCls}`}
+                        >
+                          {langMeta.flag}
+                        </span>
                         <span className="text-sm sm:text-base font-extrabold text-slate-900">
                           {card.vocabId?.term}
                         </span>
@@ -936,7 +1199,9 @@ export function SrsReviewView({
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
-                        onClick={() => speak(card.vocabId?.term ?? '', false)}
+                        onClick={() =>
+                          speak(card.vocabId?.term ?? '', false, cardLang)
+                        }
                         title="Nghe phát âm"
                         className="rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 p-2 transition"
                       >
@@ -946,7 +1211,9 @@ export function SrsReviewView({
                         type="button"
                         onClick={() => {
                           setMode('flashcard');
-                          const rest = allCards.filter((c) => c._id !== card._id);
+                          const rest = langCards.filter(
+                            (c) => c._id !== card._id,
+                          );
                           startRoundWithCards([card, ...shuffleArray(rest)], {
                             shuffle: false,
                             incrementRound: true,
@@ -1034,29 +1301,56 @@ export function SrsReviewView({
             </div>
           ) : !current ? (
             <div className="rounded-3xl bg-white border border-slate-200 p-8 sm:p-10 text-center space-y-5 shadow-sm">
-              {allCards.length === 0 ? (
+              {langCards.length === 0 ? (
                 <>
-                  <div className="text-4xl">📚</div>
+                  <div className="text-4xl">
+                    {languageFilter === 'zh'
+                      ? '🇨🇳'
+                      : languageFilter === 'ja'
+                        ? '🇯🇵'
+                        : languageFilter === 'en'
+                          ? '🇺🇸'
+                          : '📚'}
+                  </div>
                   <div className="space-y-1">
                     <h3 className="text-lg font-extrabold text-slate-900">
                       {locale === 'vi'
-                        ? 'Bạn chưa lưu thẻ từ vựng nào!'
-                        : 'No flashcards saved yet!'}
+                        ? `Chưa có thẻ ${
+                            languageFilter === 'zh'
+                              ? 'Tiếng Trung'
+                              : languageFilter === 'ja'
+                                ? 'Tiếng Nhật'
+                                : languageFilter === 'en'
+                                  ? 'Tiếng Anh'
+                                  : 'từ vựng'
+                          } nào trong sổ SRS!`
+                        : 'No flashcards saved for this language yet!'}
                     </h3>
                     <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto">
                       {locale === 'vi'
-                        ? 'Vào Từ điển, Mẫu câu nói hoặc bấm vào bất kỳ từ nào trong Hội thoại AI rồi nhấn "+ Lưu SRS" — từ sẽ tự động xuất hiện ở đây để bạn ôn đi ôn lại.'
+                        ? 'Vào Từ điển, Mẫu câu nói hoặc bấm vào bất kỳ từ nào trong Hội thoại AI rồi nhấn "+ Lưu SRS" — từ sẽ tự động phân loại vào đúng ngôn ngữ tại đây.'
                         : 'Save words from Dictionary, Sentence Patterns, or AI conversations using "+ SRS".'}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={onGoToCurriculum}
-                    className="inline-flex items-center gap-2 rounded-2xl bg-indigo-600 px-5 py-2.5 text-sm font-extrabold text-white hover:bg-indigo-700 shadow-sm transition"
-                  >
-                    <BookOpen className="h-4 w-4" />
-                    {locale === 'vi' ? 'Đi hội thoại & lưu từ mới' : 'Go practice'}
-                  </button>
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={onGoToCurriculum}
+                      className="inline-flex items-center gap-2 rounded-2xl bg-indigo-600 px-5 py-2.5 text-sm font-extrabold text-white hover:bg-indigo-700 shadow-sm transition"
+                    >
+                      <BookOpen className="h-4 w-4" />
+                      {locale === 'vi' ? 'Mở Từ điển lưu từ mới' : 'Open Dictionary'}
+                    </button>
+                    {allCards.length > 0 && languageFilter !== 'all' && (
+                      <button
+                        type="button"
+                        onClick={() => handleSelectLanguage('all')}
+                        className="inline-flex items-center gap-2 rounded-2xl bg-slate-100 hover:bg-slate-200 px-4 py-2.5 text-sm font-bold text-slate-700 transition"
+                      >
+                        🌐 Xem tất cả ({allCards.length} thẻ)
+                      </button>
+                    )}
+                  </div>
                 </>
               ) : (
                 <>
@@ -1200,7 +1494,13 @@ export function SrsReviewView({
                   >
                     <button
                       type="button"
-                      onClick={() => speak(current.vocabId?.term ?? '', false)}
+                      onClick={() =>
+                        speak(
+                          current.vocabId?.term ?? '',
+                          false,
+                          classifyCardLanguage(current),
+                        )
+                      }
                       className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 hover:bg-blue-100 px-3.5 py-1.5 text-xs font-bold text-blue-700 transition"
                     >
                       <Volume2 className="h-3.5 w-3.5" />
@@ -1208,7 +1508,13 @@ export function SrsReviewView({
                     </button>
                     <button
                       type="button"
-                      onClick={() => speak(current.vocabId?.term ?? '', true)}
+                      onClick={() =>
+                        speak(
+                          current.vocabId?.term ?? '',
+                          true,
+                          classifyCardLanguage(current),
+                        )
+                      }
                       className="inline-flex items-center gap-1 rounded-full bg-slate-100 hover:bg-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 transition"
                     >
                       <Gauge className="h-3.5 w-3.5 text-amber-600" />
@@ -1269,7 +1575,11 @@ export function SrsReviewView({
                         <button
                           type="button"
                           onClick={() =>
-                            speak(current.vocabId?.exampleSentence ?? '', false)
+                            speak(
+                              current.vocabId?.exampleSentence ?? '',
+                              false,
+                              classifyCardLanguage(current),
+                            )
                           }
                           className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 hover:underline pt-0.5"
                         >
@@ -1459,7 +1769,11 @@ export function SrsReviewView({
                           <button
                             type="button"
                             onClick={() =>
-                              speak(currentContextQ.fullSentence, false)
+                              speak(
+                                currentContextQ.fullSentence,
+                                false,
+                                currentContextQ.language,
+                              )
                             }
                             className="inline-flex items-center gap-1 rounded-full bg-blue-50 hover:bg-blue-100 px-3 py-1 text-xs font-bold text-blue-700"
                           >
@@ -1468,7 +1782,11 @@ export function SrsReviewView({
                           <button
                             type="button"
                             onClick={() =>
-                              speak(currentContextQ.fullSentence, true)
+                              speak(
+                                currentContextQ.fullSentence,
+                                true,
+                                currentContextQ.language,
+                              )
                             }
                             className="inline-flex items-center gap-1 rounded-full bg-slate-200/70 hover:bg-slate-200 px-2.5 py-1 text-xs font-bold text-slate-700"
                           >
@@ -1613,14 +1931,26 @@ export function SrsReviewView({
                   <div className="flex justify-center gap-2 pt-1">
                     <button
                       type="button"
-                      onClick={() => speak(current.vocabId?.term ?? '', false)}
+                      onClick={() =>
+                        speak(
+                          current.vocabId?.term ?? '',
+                          false,
+                          classifyCardLanguage(current),
+                        )
+                      }
                       className="inline-flex items-center gap-1 rounded-full bg-blue-50 hover:bg-blue-100 px-3 py-1 text-xs font-bold text-blue-700"
                     >
                       <Volume2 className="h-3.5 w-3.5" /> Nghe lại
                     </button>
                     <button
                       type="button"
-                      onClick={() => speak(current.vocabId?.term ?? '', true)}
+                      onClick={() =>
+                        speak(
+                          current.vocabId?.term ?? '',
+                          true,
+                          classifyCardLanguage(current),
+                        )
+                      }
                       className="inline-flex items-center gap-1 rounded-full bg-slate-100 hover:bg-slate-200 px-2.5 py-1 text-xs font-bold text-slate-700"
                     >
                       0.7x

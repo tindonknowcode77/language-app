@@ -483,6 +483,7 @@ export const api = {
         translation: string;
         phonetic?: string;
         exampleSentence?: string;
+        language?: 'en' | 'zh' | 'ja';
       }>;
       fresh?: boolean;
     },

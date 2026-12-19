@@ -261,8 +261,15 @@ export class SrsService {
     return saved;
   }
 
-  private detectCardLanguage(term: string): 'en' | 'zh' | 'ja' {
-    if (/[\u3040-\u30ff]/.test(term)) return 'ja';
+  private detectCardLanguage(
+    term: string,
+    hint?: 'en' | 'zh' | 'ja',
+    phonetic?: string,
+  ): 'en' | 'zh' | 'ja' {
+    if (hint === 'en' || hint === 'zh' || hint === 'ja') return hint;
+    if (/[\u3040-\u30ff]/.test(term) || /[\u3040-\u30ff]/.test(phonetic || '')) {
+      return 'ja';
+    }
     if (/[\u4e00-\u9fff]/.test(term)) return 'zh';
     return 'en';
   }
@@ -271,7 +278,7 @@ export class SrsService {
     card: ContextQuizCardInputDto,
     allCards: ContextQuizCardInputDto[],
   ): SrsContextQuestion {
-    const lang = this.detectCardLanguage(card.term);
+    const lang = this.detectCardLanguage(card.term, card.language, card.phonetic);
     const term = card.term.trim();
     const translation = card.translation.trim();
     const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -384,7 +391,7 @@ export class SrsService {
         cardId: c.cardId,
         term: c.term.trim(),
         translation: c.translation.trim(),
-        language: this.detectCardLanguage(c.term),
+        language: this.detectCardLanguage(c.term, c.language, c.phonetic),
       }));
 
       const prompt = [
@@ -505,7 +512,11 @@ export class SrsService {
               term: orig.term.trim(),
               phonetic: orig.phonetic || '',
               translation: orig.translation.trim(),
-              language: this.detectCardLanguage(orig.term),
+              language: this.detectCardLanguage(
+                orig.term,
+                orig.language,
+                orig.phonetic,
+              ),
               settingEmoji: (q.settingEmoji || '💬').trim().slice(0, 4),
               settingLabelVi:
                 (q.settingLabelVi || 'Tình huống thực tế').trim(),
