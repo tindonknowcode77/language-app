@@ -9,6 +9,7 @@ import {
   Edit3,
   Eye,
   EyeOff,
+  GraduationCap,
   HelpCircle,
   Layers,
   Search,
@@ -20,6 +21,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import { AdminDictionaryPanel } from '@/components/AdminDictionaryPanel';
+import { AdminExamsPanel } from '@/features/exams/admin/AdminExamsPanel';
 import { api } from '@/lib/api';
 import type {
   Course,
@@ -40,7 +42,13 @@ interface AdminDashboardViewProps {
   onPreviewLesson: (lessonId: string) => void;
 }
 
-type AdminSubTab = 'courses' | 'lessons' | 'vocab' | 'dictionary' | 'users';
+type AdminSubTab =
+  | 'courses'
+  | 'lessons'
+  | 'vocab'
+  | 'dictionary'
+  | 'users'
+  | 'exams';
 
 function parseBulkVocabInput(raw: string): Array<{
   term: string;
@@ -642,6 +650,11 @@ export function AdminDashboardView({
               locale === 'vi' ? '4. Kho Từ điển JSON' : '4. JSON Dictionary',
             ],
             ['users', Users, locale === 'vi' ? '5. Tài khoản' : '5. Users'],
+            [
+              'exams',
+              GraduationCap,
+              locale === 'vi' ? '6. Đề thi IELTS/JLPT/HSK' : '6. Cert Exams',
+            ],
           ] as const
         ).map(([key, Icon, label]) => (
           <button
@@ -1380,6 +1393,11 @@ export function AdminDashboardView({
             }
           }}
         />
+      )}
+
+      {/* TAB 6: CERTIFICATION EXAMS (MONGODB CRUD) */}
+      {subTab === 'exams' && (
+        <AdminExamsPanel locale={locale} token={token} />
       )}
 
       {/* TAB 5: USERS & ROLES */}

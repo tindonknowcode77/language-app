@@ -287,13 +287,13 @@ export function DictionaryView({
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-2xl font-bold text-slate-900 flex items-center gap-2">
-            <BookA className="h-6 w-6 text-blue-600" />
+          <h2 className="flex items-center gap-2 text-2xl font-bold text-slate-900">
+            <BookA className="w-6 h-6 text-blue-600" />
             {locale === 'vi'
               ? 'Kho Từ điển Đa ngôn ngữ (Anh · Trung HSK · Nhật JLPT)'
               : 'Multilingual Dictionary (English · Chinese HSK · Japanese JLPT)'}
           </h2>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="mt-1 text-sm text-slate-500">
             {locale === 'vi'
               ? 'Tra cứu nhanh tiếng Anh (Webster), tiếng Trung (HSK 1–9) và tiếng Nhật (JLPT N5–N1) kèm nghĩa tiếng Việt, đọc mẫu, lưu SRS & luyện nói AI.'
               : 'Search English (Webster), Chinese (HSK 1–9), and Japanese (JLPT N5–N1) with Vietnamese meanings, TTS audio, SRS flashcards, and AI speaking practice.'}
@@ -355,7 +355,7 @@ export function DictionaryView({
           </button>
         </div>
 
-        <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
+        <div className="inline-flex p-1 border rounded-xl bg-slate-100 border-slate-200">
           <button
             type="button"
             onClick={() => setViewMode('search')}
@@ -399,7 +399,7 @@ export function DictionaryView({
 
       {/* Empty DB guidance */}
       {isCurrentLangEmpty && (
-        <div className="rounded-2xl bg-amber-50 border border-amber-200 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex flex-col justify-between gap-4 p-5 border rounded-2xl bg-amber-50 border-amber-200 sm:flex-row sm:items-center">
           <div className="space-y-1">
             <p className="text-sm font-bold text-amber-900">
               {language === 'zh'
@@ -426,7 +426,7 @@ export function DictionaryView({
               onClick={onOpenAdminDictionary}
               className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2 text-xs font-bold text-white hover:bg-amber-700 transition"
             >
-              <Database className="h-4 w-4" />
+              <Database className="w-4 h-4" />
               {locale === 'vi' ? 'Mở đồng bộ 1-chạm' : 'Open 1-Click Sync'}
             </button>
           )}
@@ -434,7 +434,7 @@ export function DictionaryView({
       )}
 
       {/* Search + Filters */}
-      <div className="rounded-2xl bg-white border border-slate-200 p-4 shadow-sm space-y-3">
+      <div className="p-4 space-y-3 bg-white border shadow-sm rounded-2xl border-slate-200">
         <form
           onSubmit={(e) => void handleDirectLookup(e)}
           className="flex flex-col sm:flex-row gap-2.5"
@@ -472,7 +472,7 @@ export function DictionaryView({
                   : 'bg-blue-600 hover:bg-blue-700'
             }`}
           >
-            <Sparkles className="h-4 w-4" />
+            <Sparkles className="w-4 h-4" />
             {locale === 'vi' ? 'Tra chi tiết' : 'Look Up'}
           </button>
         </form>
@@ -514,7 +514,7 @@ export function DictionaryView({
                   </button>
                 ))}
               </div>
-              <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-600 cursor-pointer">
+              <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer text-slate-600">
                 <input
                   type="checkbox"
                   checked={hasDefinitionOnly}
@@ -530,7 +530,7 @@ export function DictionaryView({
             </>
           ) : (
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs font-semibold text-slate-500 mr-1">
+              <span className="mr-1 text-xs font-semibold text-slate-500">
                 {language === 'zh'
                   ? locale === 'vi'
                     ? 'Cấp độ HSK:'
@@ -581,7 +581,7 @@ export function DictionaryView({
         {/* Random suggested words */}
         {randomWords.length > 0 && (
           <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-1.5">
-            <span className="text-xs font-semibold text-slate-400 mr-1">
+            <span className="mr-1 text-xs font-semibold text-slate-400">
               {locale === 'vi' ? 'Gợi ý ngẫu nhiên:' : 'Discover:'}
             </span>
             {randomWords.map((w) => (
@@ -600,17 +600,17 @@ export function DictionaryView({
             <button
               type="button"
               onClick={() => void loadRandom()}
-              className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold text-blue-600 hover:bg-blue-50"
+              className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-blue-600 rounded-full hover:bg-blue-50"
               title={locale === 'vi' ? 'Đổi gợi ý' : 'Shuffle'}
             >
-              <Shuffle className="h-3 w-3" />
+              <Shuffle className="w-3 h-3" />
             </button>
           </div>
         )}
       </div>
 
       {error && (
-        <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-xs font-medium text-red-700">
+        <div className="px-4 py-3 text-xs font-medium text-red-700 border border-red-200 rounded-xl bg-red-50">
           {error}
         </div>
       )}
@@ -618,8 +618,8 @@ export function DictionaryView({
       {/* Main 2-column content */}
       <div className="grid gap-5 lg:grid-cols-[1fr_1.15fr] items-start">
         {/* Left: Paginated Word List */}
-        <div className="rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">
-          <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between text-xs text-slate-500">
+        <div className="overflow-hidden bg-white border shadow-sm rounded-2xl border-slate-200">
+          <div className="flex items-center justify-between px-4 py-3 text-xs border-b border-slate-100 text-slate-500">
             <span className="font-semibold">
               {loadingList
                 ? locale === 'vi'
@@ -633,7 +633,7 @@ export function DictionaryView({
           </div>
 
           {items.length === 0 ? (
-            <div className="p-8 text-center text-sm text-slate-400">
+            <div className="p-8 text-sm text-center text-slate-400">
               {loadingList
                 ? '...'
                 : locale === 'vi'
@@ -660,12 +660,12 @@ export function DictionaryView({
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-baseline gap-2 min-w-0">
-                        <span className="font-bold text-slate-900 text-sm">
+                      <div className="flex items-baseline min-w-0 gap-2">
+                        <span className="text-sm font-bold text-slate-900">
                           {item.displayWord}
                         </span>
                         {item.phonetic && (
-                          <span className="text-xs text-slate-500 truncate">
+                          <span className="text-xs truncate text-slate-500">
                             {item.phonetic}
                           </span>
                         )}
@@ -723,7 +723,7 @@ export function DictionaryView({
 
           {/* Pagination */}
           {totalPages > 1 && (
-            <div className="px-4 py-3 border-t border-slate-100 flex items-center justify-between">
+            <div className="flex items-center justify-between px-4 py-3 border-t border-slate-100">
               <button
                 type="button"
                 disabled={page <= 1 || loadingList}
@@ -733,7 +733,7 @@ export function DictionaryView({
                 <ChevronLeft className="h-3.5 w-3.5" />
                 {locale === 'vi' ? 'Trước' : 'Prev'}
               </button>
-              <span className="text-xs text-slate-500 font-medium">
+              <span className="text-xs font-medium text-slate-500">
                 {page} / {totalPages.toLocaleString()}
               </span>
               <button
@@ -750,17 +750,17 @@ export function DictionaryView({
         </div>
 
         {/* Right: Word Detail Card */}
-        <div className="rounded-2xl bg-white border border-slate-200 p-6 shadow-sm space-y-4 lg:sticky lg:top-20">
+        <div className="p-6 space-y-4 bg-white border shadow-sm rounded-2xl border-slate-200 lg:sticky lg:top-20">
           {loadingDetail ? (
-            <div className="py-16 text-center text-sm text-slate-500 flex flex-col items-center gap-2">
-              <RefreshCw className="h-5 w-5 animate-spin text-blue-600" />
+            <div className="flex flex-col items-center gap-2 py-16 text-sm text-center text-slate-500">
+              <RefreshCw className="w-5 h-5 text-blue-600 animate-spin" />
               {locale === 'vi'
                 ? 'Đang tải chi tiết từ...'
                 : 'Loading word details...'}
             </div>
           ) : !selectedWord ? (
-            <div className="py-16 text-center space-y-2">
-              <BookA className="h-10 w-10 text-slate-300 mx-auto" />
+            <div className="py-16 space-y-2 text-center">
+              <BookA className="w-10 h-10 mx-auto text-slate-300" />
               <p className="text-sm font-semibold text-slate-600">
                 {locale === 'vi'
                   ? 'Chọn một từ ở danh sách bên trái để xem chi tiết'
@@ -797,7 +797,7 @@ export function DictionaryView({
                     )}
                   </div>
                   {selectedWord.phonetic && (
-                    <p className="text-sm font-mono text-rose-600 mt-1">
+                    <p className="mt-1 font-mono text-sm text-rose-600">
                       {selectedWord.phonetic}
                     </p>
                   )}
@@ -827,7 +827,7 @@ export function DictionaryView({
                     onClick={() => playAudio(selectedWord, false)}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100 transition"
                   >
-                    <Volume2 className="h-4 w-4" />
+                    <Volume2 className="w-4 h-4" />
                     {selectedWord.audioUrl
                       ? 'MP3'
                       : locale === 'vi'
@@ -837,7 +837,7 @@ export function DictionaryView({
                   <button
                     type="button"
                     onClick={() => playAudio(selectedWord, true)}
-                    className="inline-flex items-center gap-1 rounded-xl bg-slate-100 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-200 transition"
+                    className="inline-flex items-center gap-1 px-3 py-2 text-xs font-bold transition rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200"
                   >
                     <Gauge className="h-3.5 w-3.5 text-amber-600" /> 0.7x
                   </button>
@@ -847,7 +847,7 @@ export function DictionaryView({
               {/* Interactive Consonant & Vowel IPA Breakdown (English) */}
               {parsedIpaTokens.length > 0 &&
                 (ipaConsonantsCount > 0 || ipaVowelsCount > 0) && (
-                  <div className="rounded-xl bg-indigo-50/50 border border-indigo-100 p-3 space-y-2">
+                  <div className="p-3 space-y-2 border border-indigo-100 rounded-xl bg-indigo-50/50">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[11px] font-extrabold text-indigo-900 flex items-center gap-1.5">
                         <AudioLines className="h-3.5 w-3.5 text-indigo-600" />
@@ -957,7 +957,7 @@ export function DictionaryView({
                             Mở bảng 44 âm →
                           </button>
                         </div>
-                        <p className="text-xs text-slate-700 leading-relaxed">
+                        <p className="text-xs leading-relaxed text-slate-700">
                           👄 {selectedIpaPhoneme.mouthTipVi}
                         </p>
                         <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
@@ -971,7 +971,7 @@ export function DictionaryView({
                               onClick={() => speakFallback(ex.word, 'en', true)}
                               className="inline-flex items-center gap-1 rounded-full bg-slate-100 hover:bg-indigo-100 px-2 py-0.5 text-[11px] font-bold text-slate-800"
                             >
-                              <Volume2 className="h-3 w-3 text-indigo-600" />
+                              <Volume2 className="w-3 h-3 text-indigo-600" />
                               {ex.word} ({ex.ipa})
                             </button>
                           ))}
@@ -1009,7 +1009,7 @@ export function DictionaryView({
                           : 'Translate to VI'}
                   </button>
                 </div>
-                <p className="text-sm font-semibold text-emerald-950 leading-relaxed whitespace-pre-line">
+                <p className="text-sm font-semibold leading-relaxed whitespace-pre-line text-emerald-950">
                   {selectedWord.definitionVi ||
                     (locale === 'vi'
                       ? 'Chưa có bản dịch tiếng Việt. Bấm "Dịch sang tiếng Việt" ở góc phải.'
@@ -1017,7 +1017,7 @@ export function DictionaryView({
                 </p>
               </div>
 
-              <div className="rounded-xl bg-slate-50 border border-slate-100 p-4 space-y-2">
+              <div className="p-4 space-y-2 border rounded-xl bg-slate-50 border-slate-100">
                 <p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">
                   {selectedWord.language === 'zh'
                     ? locale === 'vi'
@@ -1031,7 +1031,7 @@ export function DictionaryView({
                         ? 'Định nghĩa gốc (Anh - Anh)'
                         : 'Original Definition (EN-EN)'}
                 </p>
-                <p className="text-sm text-slate-800 leading-relaxed whitespace-pre-line">
+                <p className="text-sm leading-relaxed whitespace-pre-line text-slate-800">
                   {selectedWord.definition ||
                     (locale === 'vi'
                       ? 'Chưa có định nghĩa chi tiết cho từ này.'
@@ -1040,7 +1040,7 @@ export function DictionaryView({
               </div>
 
               {selectedWord.exampleSentence && (
-                <div className="rounded-xl bg-blue-50/50 border border-blue-100 p-4 space-y-1">
+                <div className="p-4 space-y-1 border border-blue-100 rounded-xl bg-blue-50/50">
                   <p className="text-[11px] font-bold uppercase tracking-wide text-blue-600">
                     {locale === 'vi' ? 'Ví dụ' : 'Example'}
                   </p>
@@ -1073,12 +1073,12 @@ export function DictionaryView({
                 >
                   {savedWords[`${language}:${selectedWord.word}`] ? (
                     <>
-                      <Check className="h-4 w-4" />
+                      <Check className="w-4 h-4" />
                       {locale === 'vi' ? 'Đã thêm vào SRS' : 'Added to SRS'}
                     </>
                   ) : (
                     <>
-                      <BookmarkPlus className="h-4 w-4" />
+                      <BookmarkPlus className="w-4 h-4" />
                       {savingSrs
                         ? '...'
                         : locale === 'vi'
@@ -1097,7 +1097,7 @@ export function DictionaryView({
                   }
                   className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 transition"
                 >
-                  <Mic className="h-4 w-4 text-blue-600" />
+                  <Mic className="w-4 h-4 text-blue-600" />
                   {locale === 'vi' ? 'Luyện phát âm AI' : 'Practice Speaking'}
                 </button>
               </div>

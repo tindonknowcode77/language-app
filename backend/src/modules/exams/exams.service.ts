@@ -1,7 +1,10 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
+  OnModuleInit,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
@@ -11,9 +14,12 @@ import {
   ALL_EXAM_LEVELS,
   CERT_METAS,
   CERT_META_BY_ID,
-  EXAM_BY_ID,
   LEVEL_BY_ID,
 } from './data/ielts-exams.index';
+import type {
+  CreateAdminExamDto,
+  UpdateAdminExamDto,
+} from './dto/admin-exams.dto';
 import type {
   GenerateCustomExamDto,
   SpeakingAnswerDto,
@@ -45,20 +51,65 @@ import type {
   SkillScoreSummary,
 } from './exams.types';
 import { CustomExam, CustomExamDocument } from './schemas/custom-exam.schema';
+import { Exam, ExamDocument } from './schemas/exam.schema';
 import {
   ExamAttempt,
   ExamAttemptDocument,
 } from './schemas/exam-attempt.schema';
 
+function computeSectionStats(sections: ExamSection[]) {
+  const skills = Array.from(
+    new Set(sections.map((s) => s.skill)),
+  ) as ExamSkill[];
+  const totalDuration = sections.reduce(
+    (sum, s) => sum + Math.max(1, Number(s.durationMinutes) || 10),
+    0,
+  );
+  const questionCount = sections.reduce((sum, s) => {
+    const q = s.questions?.length ?? 0;
+    const w = s.writingTasks?.length ?? 0;
+    const sp = s.speakingPrompts?.length ?? 0;
+    return sum + q + w + sp;
+  }, 0);
+  return {
+    skills: skills.length > 0 ? skills : (['reading'] as ExamSkill[]),
+    totalDuration: Math.max(1, totalDuration),
+    questionCount: Math.max(1, questionCount),
+  };
+}
+
+function docToTemplate(doc: Exam): ExamTemplate {
+  return {
+    id: doc.examId,
+    cert: doc.cert || 'ielts',
+    language: doc.language || certLanguageOf(doc.cert || 'ielts'),
+    mode: doc.mode,
+    level: doc.level,
+    bandRange: doc.bandRange,
+    cefr: doc.cefr,
+    skills: doc.skills,
+    title: doc.title,
+    titleVi: doc.titleVi,
+    descriptionVi: doc.descriptionVi || '',
+    descriptionEn: doc.descriptionEn || '',
+    topic: doc.topic || '',
+    durationMinutes: doc.durationMinutes,
+    questionCount: doc.questionCount,
+    sections: doc.sections || [],
+  };
+}
+
 /**
- * Orchestrates Certification Exam catalog, taking flow, submission, and history
- * across IELTS (EN), JLPT (JA), and HSK (ZH).
- *
- * Grading lives in `ExamGraderService`; AI exam creation lives in `ExamGeneratorService`.
+ * Orchestrates Certification Exams stored in MongoDB (`exams`, `customexams`, `examattempts`)
+ * with automatic first-run seeding and full Admin CRUD.
  */
 @Injectable()
-export class ExamsService {
+export class ExamsService implements OnModuleInit {
+  private readonly logger = new Logger(ExamsService.name);
+
   constructor(
+    @InjectModel(Exam.name)
+    private readonly examModel: Model<ExamDocument>,
     @InjectModel(ExamAttempt.name)
     private readonly attemptModel: Model<ExamAttemptDocument>,
     @InjectModel(CustomExam.name)
@@ -67,6 +118,81 @@ export class ExamsService {
     private readonly graderService: ExamGraderService,
     private readonly generatorService: ExamGeneratorService,
   ) {}
+
+  /** Automatically seeds starter exams into MongoDB if the `exams` collection is empty. */
+  async onModuleInit(): Promise<void> {
+    try {
+      const existingCount = await this.examModel.estimatedDocumentCount().exec();
+      if (existingCount === 0) {
+        const res = await this.seedDefaultExams(false);
+        this.logger.log(
+          `Seeded ${res.insertedCount} starter certification exams (IELTS, JLPT, HSK) into MongoDB.`,
+        );
+      }
+    } catch (err) {
+      this.logger.warn(
+        `Exam auto-seed skipped: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
+  /**
+   * Inserts any missing starter exams into MongoDB.
+   * When `overwriteExisting` is false (default), admin-edited exams are untouched.
+   */
+  async seedDefaultExams(overwriteExisting = false): Promise<{
+    insertedCount: number;
+    updatedCount: number;
+    totalInDb: number;
+  }> {
+    let insertedCount = 0;
+    let updatedCount = 0;
+
+    for (const exam of ALL_CERT_EXAMS) {
+      const payload = {
+        examId: exam.id,
+        cert: exam.cert,
+        language: exam.language ?? certLanguageOf(exam.cert),
+        mode: exam.mode,
+        level: exam.level,
+        bandRange: exam.bandRange,
+        cefr: exam.cefr,
+        skills: exam.skills,
+        title: exam.title,
+        titleVi: exam.titleVi,
+        descriptionVi: exam.descriptionVi,
+        descriptionEn: exam.descriptionEn,
+        topic: exam.topic,
+        durationMinutes: exam.durationMinutes,
+        questionCount: exam.questionCount,
+        isPublished: true,
+        isSeeded: true,
+        sections: exam.sections,
+      };
+
+      if (overwriteExisting) {
+        const res = await this.examModel.updateOne(
+          { examId: exam.id },
+          { $set: payload },
+          { upsert: true },
+        );
+        if (res.upsertedCount > 0) insertedCount += 1;
+        else if (res.modifiedCount > 0) updatedCount += 1;
+      } else {
+        const res = await this.examModel.updateOne(
+          { examId: exam.id },
+          { $setOnInsert: payload },
+          { upsert: true },
+        );
+        if (res.upsertedCount > 0) insertedCount += 1;
+      }
+    }
+
+    const totalInDb = await this.examModel.countDocuments().exec();
+    return { insertedCount, updatedCount, totalInDb };
+  }
+
+  // ==================== USER CATALOG & EXAM FLOW ====================
 
   async listCatalog(
     userId: string | undefined,
@@ -81,6 +207,24 @@ export class ExamsService {
     const activeCert: ExamCertType = filters.cert ?? 'ielts';
     const certMeta = CERT_META_BY_ID.get(activeCert) ?? CERT_METAS[0];
 
+    const dbQuery: Record<string, unknown> = {
+      cert: activeCert,
+      isPublished: true,
+    };
+    if (filters.level) dbQuery.level = filters.level;
+    if (filters.mode) dbQuery.mode = filters.mode;
+    if (filters.skill) dbQuery.skills = filters.skill;
+
+    const [dbExams, totalCertCount, totalAllCount] = await Promise.all([
+      this.examModel
+        .find(dbQuery)
+        .sort({ isSeeded: 1, mode: 1, createdAt: 1 })
+        .lean()
+        .exec(),
+      this.examModel.countDocuments({ cert: activeCert, isPublished: true }),
+      this.examModel.countDocuments({ isPublished: true }),
+    ]);
+
     let customExams: ExamTemplate[] = [];
     let attempts: Array<{
       examId: string;
@@ -93,9 +237,17 @@ export class ExamsService {
 
     if (userId) {
       const objectUserId = new Types.ObjectId(userId);
+      const customQuery: Record<string, unknown> = {
+        userId: objectUserId,
+        cert: activeCert,
+      };
+      if (filters.level) customQuery.level = filters.level;
+      if (filters.mode) customQuery.mode = filters.mode;
+      if (filters.skill) customQuery.skills = filters.skill;
+
       const [customDocs, attemptDocs] = await Promise.all([
         this.customExamModel
-          .find({ userId: objectUserId })
+          .find(customQuery)
           .sort({ createdAt: -1 })
           .limit(40)
           .lean()
@@ -157,21 +309,15 @@ export class ExamsService {
       }
     }
 
-    const allExams = [...customExams, ...ALL_CERT_EXAMS];
+    const combined = [...customExams, ...dbExams.map(docToTemplate)];
     const queryLower = filters.q?.trim().toLowerCase() || '';
 
-    const filtered: ExamCatalogSummary[] = allExams
+    const filtered: ExamCatalogSummary[] = combined
       .filter((exam) => {
-        if (exam.cert !== activeCert) return false;
-        if (filters.level && exam.level !== filters.level) return false;
-        if (filters.mode && exam.mode !== filters.mode) return false;
-        if (filters.skill && !exam.skills.includes(filters.skill)) return false;
-        if (queryLower) {
-          const hay =
-            `${exam.title} ${exam.titleVi} ${exam.topic} ${exam.descriptionVi} ${exam.descriptionEn} ${exam.bandRange}`.toLowerCase();
-          if (!hay.includes(queryLower)) return false;
-        }
-        return true;
+        if (!queryLower) return true;
+        const hay =
+          `${exam.title} ${exam.titleVi} ${exam.topic} ${exam.descriptionVi} ${exam.descriptionEn} ${exam.bandRange}`.toLowerCase();
+        return hay.includes(queryLower);
       })
       .map((exam) => {
         const stats = bestByExam.get(exam.id);
@@ -215,8 +361,8 @@ export class ExamsService {
       allLevels: ALL_EXAM_LEVELS,
       exams: filtered,
       stats: {
-        totalCatalogExams: allExams.filter((e) => e.cert === activeCert).length,
-        totalAllCertsExams: allExams.length,
+        totalCatalogExams: totalCertCount + customExams.length,
+        totalAllCertsExams: totalAllCount + customExams.length,
         completedAttempts: certAttempts.length,
         uniqueExamsCompleted: new Set(certAttempts.map((a) => a.examId)).size,
         overallEstimatedBand,
@@ -580,7 +726,7 @@ export class ExamsService {
           lines: s.listeningScript ?? [],
         }));
     } catch {
-      // Custom exam may no longer exist
+      // Exam may have been deleted
     }
 
     return { attempt, listeningTranscripts };
@@ -594,12 +740,230 @@ export class ExamsService {
     return this.generatorService.generateCustomExam(userId, dto);
   }
 
+  // ==================== ADMIN EXAM CRUD ====================
+
+  async listAdminExams(filters: {
+    cert?: ExamCertType;
+    level?: ExamLevelId;
+    mode?: ExamMode;
+    q?: string;
+  }): Promise<{
+    items: Array<Record<string, unknown>>;
+    levels: typeof ALL_EXAM_LEVELS;
+    stats: {
+      total: number;
+      published: number;
+      draft: number;
+      byCert: Record<ExamCertType, number>;
+    };
+  }> {
+    const query: Record<string, unknown> = {};
+    if (filters.cert) query.cert = filters.cert;
+    if (filters.level) query.level = filters.level;
+    if (filters.mode) query.mode = filters.mode;
+
+    const [docs, allDocs] = await Promise.all([
+      this.examModel
+        .find(query)
+        .select('-sections')
+        .sort({ createdAt: -1 })
+        .lean()
+        .exec(),
+      this.examModel.find({}).select('cert isPublished').lean().exec(),
+    ]);
+
+    const qLower = filters.q?.trim().toLowerCase() || '';
+    const filtered = qLower
+      ? docs.filter((d) =>
+          `${d.examId} ${d.title} ${d.titleVi} ${d.topic} ${d.bandRange}`
+            .toLowerCase()
+            .includes(qLower),
+        )
+      : docs;
+
+    const byCert: Record<ExamCertType, number> = { ielts: 0, jlpt: 0, hsk: 0 };
+    let published = 0;
+    for (const d of allDocs) {
+      if (d.cert in byCert) byCert[d.cert] += 1;
+      if (d.isPublished !== false) published += 1;
+    }
+
+    return {
+      items: filtered.map((d) => ({
+        id: d.examId,
+        examId: d.examId,
+        cert: d.cert,
+        language: d.language,
+        mode: d.mode,
+        level: d.level,
+        bandRange: d.bandRange,
+        cefr: d.cefr,
+        skills: d.skills,
+        title: d.title,
+        titleVi: d.titleVi,
+        descriptionVi: d.descriptionVi,
+        descriptionEn: d.descriptionEn,
+        topic: d.topic,
+        durationMinutes: d.durationMinutes,
+        questionCount: d.questionCount,
+        isPublished: d.isPublished !== false,
+        isSeeded: Boolean(d.isSeeded),
+      })),
+      levels: ALL_EXAM_LEVELS,
+      stats: {
+        total: allDocs.length,
+        published,
+        draft: allDocs.length - published,
+        byCert,
+      },
+    };
+  }
+
+  async getAdminExamDetail(examId: string): Promise<Record<string, unknown>> {
+    const doc = await this.examModel.findOne({ examId }).lean().exec();
+    if (!doc) {
+      throw new NotFoundException(`Exam "${examId}" not found in MongoDB`);
+    }
+    return {
+      ...docToTemplate(doc),
+      examId: doc.examId,
+      isPublished: doc.isPublished !== false,
+      isSeeded: Boolean(doc.isSeeded),
+    };
+  }
+
+  async createAdminExam(
+    dto: CreateAdminExamDto,
+  ): Promise<Record<string, unknown>> {
+    const levelMeta = LEVEL_BY_ID.get(dto.level);
+    if (!levelMeta) {
+      throw new BadRequestException(`Invalid level "${dto.level}"`);
+    }
+    if (!Array.isArray(dto.sections) || dto.sections.length === 0) {
+      throw new BadRequestException('Exam must contain at least one section');
+    }
+
+    const slug =
+      dto.examId
+        ?.trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9-_]+/g, '-') ||
+      `${dto.cert}-${dto.level.replace(/_/g, '-')}-${dto.mode}-${Date.now()}`;
+
+    const exists = await this.examModel.exists({ examId: slug }).exec();
+    if (exists) {
+      throw new ConflictException(`Exam ID "${slug}" already exists`);
+    }
+
+    const computed = computeSectionStats(dto.sections);
+    const created = await this.examModel.create({
+      examId: slug,
+      cert: dto.cert,
+      language: levelMeta.language,
+      mode: dto.mode,
+      level: dto.level,
+      bandRange: levelMeta.bandRange,
+      cefr: levelMeta.cefr,
+      skills: computed.skills,
+      title: dto.title.trim(),
+      titleVi: dto.titleVi.trim(),
+      descriptionVi: dto.descriptionVi?.trim() || '',
+      descriptionEn: dto.descriptionEn?.trim() || '',
+      topic: dto.topic?.trim() || '',
+      durationMinutes: dto.durationMinutes || computed.totalDuration,
+      questionCount: computed.questionCount,
+      isPublished: dto.isPublished ?? true,
+      isSeeded: false,
+      sections: dto.sections,
+    });
+
+    return {
+      ...docToTemplate(created.toObject()),
+      examId: created.examId,
+      isPublished: created.isPublished,
+      isSeeded: created.isSeeded,
+    };
+  }
+
+  async updateAdminExam(
+    examId: string,
+    dto: UpdateAdminExamDto,
+  ): Promise<Record<string, unknown>> {
+    const existing = await this.examModel.findOne({ examId }).exec();
+    if (!existing) {
+      throw new NotFoundException(`Exam "${examId}" not found`);
+    }
+
+    if (dto.level) {
+      const levelMeta = LEVEL_BY_ID.get(dto.level);
+      if (!levelMeta) {
+        throw new BadRequestException(`Invalid level "${dto.level}"`);
+      }
+      existing.level = dto.level;
+      existing.cert = dto.cert ?? levelMeta.cert;
+      existing.language = levelMeta.language;
+      existing.bandRange = levelMeta.bandRange;
+      existing.cefr = levelMeta.cefr;
+    } else if (dto.cert) {
+      existing.cert = dto.cert;
+      existing.language = certLanguageOf(dto.cert);
+    }
+
+    if (dto.mode !== undefined) existing.mode = dto.mode;
+    if (dto.title !== undefined) existing.title = dto.title.trim();
+    if (dto.titleVi !== undefined) existing.titleVi = dto.titleVi.trim();
+    if (dto.descriptionVi !== undefined) {
+      existing.descriptionVi = dto.descriptionVi.trim();
+    }
+    if (dto.descriptionEn !== undefined) {
+      existing.descriptionEn = dto.descriptionEn.trim();
+    }
+    if (dto.topic !== undefined) existing.topic = dto.topic.trim();
+    if (dto.isPublished !== undefined) existing.isPublished = dto.isPublished;
+
+    if (dto.sections !== undefined) {
+      if (!Array.isArray(dto.sections) || dto.sections.length === 0) {
+        throw new BadRequestException('Exam must contain at least one section');
+      }
+      const computed = computeSectionStats(dto.sections);
+      existing.sections = dto.sections;
+      existing.skills = computed.skills;
+      existing.questionCount = computed.questionCount;
+      if (dto.durationMinutes === undefined) {
+        existing.durationMinutes = computed.totalDuration;
+      }
+    }
+
+    if (dto.durationMinutes !== undefined) {
+      existing.durationMinutes = dto.durationMinutes;
+    }
+
+    await existing.save();
+
+    return {
+      ...docToTemplate(existing.toObject()),
+      examId: existing.examId,
+      isPublished: existing.isPublished,
+      isSeeded: existing.isSeeded,
+    };
+  }
+
+  async deleteAdminExam(
+    examId: string,
+  ): Promise<{ deleted: boolean; examId: string }> {
+    const res = await this.examModel.deleteOne({ examId }).exec();
+    if (res.deletedCount === 0) {
+      throw new NotFoundException(`Exam "${examId}" not found`);
+    }
+    return { deleted: true, examId };
+  }
+
   private async resolveExam(
     examId: string,
     userId?: string,
   ): Promise<ExamTemplate> {
-    const builtIn = EXAM_BY_ID.get(examId);
-    if (builtIn) return builtIn;
+    const dbExam = await this.examModel.findOne({ examId }).lean().exec();
+    if (dbExam) return docToTemplate(dbExam);
 
     const query: Record<string, unknown> = { examId };
     if (userId) query.userId = new Types.ObjectId(userId);

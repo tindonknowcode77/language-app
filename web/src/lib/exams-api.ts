@@ -1,5 +1,8 @@
 import { apiRequest } from '@/lib/api-http';
 import type {
+  AdminExamDetail,
+  AdminExamListResponse,
+  AdminExamSection,
   ExamAttemptRecord,
   ExamAttemptsResponse,
   ExamCatalogResponse,
@@ -136,6 +139,115 @@ export const examsApi = {
       },
       token,
     );
+  },
+
+  // === Admin CRUD ===
+
+  listAdminExams(
+    token: string,
+    params?: {
+      cert?: ExamCertType;
+      level?: ExamLevelId;
+      mode?: ExamMode;
+      q?: string;
+    },
+  ): Promise<AdminExamListResponse> {
+    const qs = new URLSearchParams();
+    if (params?.cert) qs.set('cert', params.cert);
+    if (params?.level) qs.set('level', params.level);
+    if (params?.mode) qs.set('mode', params.mode);
+    if (params?.q) qs.set('q', params.q);
+    const query = qs.toString();
+    return apiRequest<AdminExamListResponse>(
+      `/exams/admin/list${query ? `?${query}` : ''}`,
+      {},
+      token,
+    );
+  },
+
+  getAdminExamDetail(token: string, examId: string): Promise<AdminExamDetail> {
+    return apiRequest<AdminExamDetail>(
+      `/exams/admin/${encodeURIComponent(examId)}`,
+      {},
+      token,
+    );
+  },
+
+  createAdminExam(
+    token: string,
+    body: {
+      examId?: string;
+      cert: ExamCertType;
+      mode: ExamMode;
+      level: ExamLevelId;
+      title: string;
+      titleVi: string;
+      descriptionVi?: string;
+      descriptionEn?: string;
+      topic?: string;
+      durationMinutes?: number;
+      isPublished?: boolean;
+      sections: AdminExamSection[];
+    },
+  ): Promise<AdminExamDetail> {
+    return apiRequest<AdminExamDetail>(
+      '/exams/admin',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+      token,
+    );
+  },
+
+  updateAdminExam(
+    token: string,
+    examId: string,
+    body: Partial<{
+      cert: ExamCertType;
+      mode: ExamMode;
+      level: ExamLevelId;
+      title: string;
+      titleVi: string;
+      descriptionVi: string;
+      descriptionEn: string;
+      topic: string;
+      durationMinutes: number;
+      isPublished: boolean;
+      sections: AdminExamSection[];
+    }>,
+  ): Promise<AdminExamDetail> {
+    return apiRequest<AdminExamDetail>(
+      `/exams/admin/${encodeURIComponent(examId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      },
+      token,
+    );
+  },
+
+  deleteAdminExam(
+    token: string,
+    examId: string,
+  ): Promise<{ deleted: boolean; examId: string }> {
+    return apiRequest<{ deleted: boolean; examId: string }>(
+      `/exams/admin/${encodeURIComponent(examId)}`,
+      { method: 'DELETE' },
+      token,
+    );
+  },
+
+  seedDefaultExams(token: string): Promise<{
+    insertedCount: number;
+    updatedCount: number;
+    totalInDb: number;
+  }> {
+    return apiRequest<{
+      insertedCount: number;
+      updatedCount: number;
+      totalInDb: number;
+    }>('/exams/admin/seed-defaults', { method: 'POST' }, token);
   },
 };
 

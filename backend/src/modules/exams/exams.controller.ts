@@ -1,14 +1,22 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
+  Patch,
   Post,
   Query,
   UseGuards,
 } from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { Roles } from '../../common/decorators/roles.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { RolesGuard } from '../../common/guards/roles.guard';
+import {
+  CreateAdminExamDto,
+  UpdateAdminExamDto,
+} from './dto/admin-exams.dto';
 import {
   GenerateCustomExamDto,
   SubmitExamDto,
@@ -51,6 +59,71 @@ const VALID_SKILLS: ExamSkill[] = [
 @UseGuards(JwtAuthGuard)
 export class ExamsController {
   constructor(private readonly examsService: ExamsService) {}
+
+  // ==================== ADMIN CRUD ROUTES ====================
+
+  @UseGuards(RolesGuard)
+  @Roles('admin')
+  @Get('admin/list')
+  listAdminExams(
+    @Query('cert') cert?: string,
+    @Query('level') level?: string,
+    @Query('mode') mode?: string,
+    @Query('q') q?: string,
+  ) {
+    return this.examsService.listAdminExams({
+      cert: VALID_CERTS.includes(cert as ExamCertType)
+        ? (cert as ExamCertType)
+        : undefined,
+      level: VALID_LEVELS.includes(level as ExamLevelId)
+        ? (level as ExamLevelId)
+        : undefined,
+      mode: VALID_MODES.includes(mode as ExamMode)
+        ? (mode as ExamMode)
+        : undefined,
+      q,
+    });
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('admin')
+  @Post('admin/seed-defaults')
+  seedDefaultExams() {
+    return this.examsService.seedDefaultExams(false);
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('admin')
+  @Get('admin/:examId')
+  getAdminExamDetail(@Param('examId') examId: string) {
+    return this.examsService.getAdminExamDetail(examId);
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('admin')
+  @Post('admin')
+  createAdminExam(@Body() dto: CreateAdminExamDto) {
+    return this.examsService.createAdminExam(dto);
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('admin')
+  @Patch('admin/:examId')
+  updateAdminExam(
+    @Param('examId') examId: string,
+    @Body() dto: UpdateAdminExamDto,
+  ) {
+    return this.examsService.updateAdminExam(examId, dto);
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles('admin')
+  @Delete('admin/:examId')
+  deleteAdminExam(@Param('examId') examId: string) {
+    return this.examsService.deleteAdminExam(examId);
+  }
+
+  // ==================== USER ROUTES ====================
 
   @Get()
   listCatalog(

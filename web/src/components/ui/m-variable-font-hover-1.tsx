@@ -36,7 +36,7 @@ export default function VariableFontHoverNav({
   return (
     <nav
       className={cn(
-        'flex items-center justify-center gap-1 sm:gap-2 overflow-x-auto [&::-webkit-scrollbar]:hidden',
+        'flex items-center gap-1 overflow-x-auto max-w-full py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
         className,
       )}
     >
@@ -48,29 +48,31 @@ export default function VariableFontHoverNav({
             type="button"
             onClick={() => onSelect?.(item.key)}
             className={cn(
-              'group relative inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm whitespace-nowrap transition-colors',
+              'group relative shrink-0 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] whitespace-nowrap transition-all duration-150',
               isActive
-                ? item.accentClass || 'text-slate-950 bg-slate-100/90'
-                : 'text-muted-foreground hover:text-foreground hover:bg-slate-100/60',
+                ? item.accentClass || 'text-slate-950 bg-slate-100 shadow-xs'
+                : 'text-slate-600 hover:text-slate-950 hover:bg-slate-100/70',
             )}
           >
             {item.icon && (
               <span
                 className={cn(
-                  'transition-transform duration-200 group-hover:scale-110',
-                  isActive ? 'text-current' : 'text-slate-400 group-hover:text-slate-700',
+                  'shrink-0 transition-transform duration-200 group-hover:scale-110',
+                  isActive
+                    ? 'text-current'
+                    : 'text-slate-400 group-hover:text-slate-700',
                 )}
               >
                 {item.icon}
               </span>
             )}
             <VariableFontHover
-              className="cursor-pointer text-sm leading-none"
-              fromFontVariationSettings="'wght' 450"
-              toFontVariationSettings="'wght' 750"
+              className="cursor-pointer text-[13px] leading-none"
+              fromFontVariationSettings="'wght' 500"
+              toFontVariationSettings="'wght' 700"
               label={item.label}
               active={isActive}
-              staggerDuration={0.025}
+              staggerDuration={0.02}
               staggerFrom="center"
             />
             {item.badge !== undefined && item.badge > 0 && (
@@ -86,7 +88,7 @@ export default function VariableFontHoverNav({
               </span>
             )}
             {isActive && (
-              <span className="pointer-events-none absolute inset-x-4 -bottom-0.5 h-0.5 rounded-full bg-gradient-to-r from-pink-500 via-indigo-500 to-blue-500" />
+              <span className="pointer-events-none absolute inset-x-3 -bottom-0.5 h-0.5 rounded-full bg-gradient-to-r from-pink-500 via-indigo-500 to-blue-500" />
             )}
           </button>
         );

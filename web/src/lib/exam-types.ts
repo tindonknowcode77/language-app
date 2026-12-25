@@ -310,3 +310,65 @@ export interface ExamAttemptsResponse {
   };
 }
 
+/** Full section item including answer keys & model answers (for Admin CRUD). */
+export interface AdminObjectiveQuestion extends ExamObjectiveQuestion {
+  correctAnswer: string;
+  acceptedAnswers?: string[];
+  explanationVi: string;
+  explanationEn: string;
+  evidenceQuote?: string;
+}
+
+export interface AdminWritingTask extends ExamWritingTask {
+  modelAnswer: string;
+}
+
+export interface AdminSpeakingPrompt extends ExamSpeakingPrompt {
+  modelAnswer: string;
+}
+
+export interface AdminExamSection extends Omit<
+  ExamSection,
+  'questions' | 'writingTasks' | 'speakingPrompts'
+> {
+  questions?: AdminObjectiveQuestion[];
+  writingTasks?: AdminWritingTask[];
+  speakingPrompts?: AdminSpeakingPrompt[];
+}
+
+export interface AdminExamSummary {
+  id: string;
+  examId: string;
+  cert: ExamCertType;
+  language: ExamLanguage;
+  mode: ExamMode;
+  level: ExamLevelId;
+  bandRange: string;
+  cefr: string;
+  skills: ExamSkill[];
+  title: string;
+  titleVi: string;
+  descriptionVi: string;
+  descriptionEn: string;
+  topic: string;
+  durationMinutes: number;
+  questionCount: number;
+  isPublished: boolean;
+  isSeeded: boolean;
+}
+
+export interface AdminExamDetail extends AdminExamSummary {
+  sections: AdminExamSection[];
+}
+
+export interface AdminExamListResponse {
+  items: AdminExamSummary[];
+  levels: ExamLevelMeta[];
+  stats: {
+    total: number;
+    published: number;
+    draft: number;
+    byCert: Record<ExamCertType, number>;
+  };
+}
+
