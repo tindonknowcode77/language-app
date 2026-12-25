@@ -6,6 +6,7 @@ import {
   BookA,
   Clapperboard,
   Flame,
+  GraduationCap,
   Layers,
   LogOut,
   MessageSquareQuote,
@@ -74,6 +75,10 @@ const VideoLearnView = dynamic(
   () => import('@/components/VideoLearnView').then((m) => m.VideoLearnView),
   { loading: TabSkeleton },
 );
+const CertExamHubView = dynamic(
+  () => import('@/features/exams').then((m) => m.CertExamHubView),
+  { loading: TabSkeleton },
+);
 import { tr } from '@/lib/i18n';
 import type {
   AuthSession,
@@ -92,6 +97,7 @@ type TabKey =
   | 'roleplay'
   | 'patterns'
   | 'video'
+  | 'exams'
   | 'dictionary'
   | 'srs'
   | 'profile';
@@ -388,6 +394,11 @@ export function AppShell() {
       icon: <Clapperboard className="h-4 w-4" />,
     },
     {
+      key: 'exams',
+      label: tr(locale, 'navExams'),
+      icon: <GraduationCap className="h-4 w-4" />,
+    },
+    {
       key: 'dictionary',
       label: tr(locale, 'navDictionary'),
       icon: <BookA className="h-4 w-4" />,
@@ -459,9 +470,11 @@ export function AppShell() {
                 accentClass:
                   item.key === 'porky'
                     ? 'text-pink-700 bg-pink-50/90'
-                    : item.key === 'admin'
-                      ? 'text-indigo-700 bg-indigo-50/90'
-                      : 'text-slate-950 bg-slate-100/90',
+                    : item.key === 'exams'
+                      ? 'text-violet-700 bg-violet-50/90'
+                      : item.key === 'admin'
+                        ? 'text-indigo-700 bg-indigo-50/90'
+                        : 'text-slate-950 bg-slate-100/90',
               }))}
               activeKey={tab}
               onSelect={(k) => setTab(k as TabKey)}
@@ -501,9 +514,11 @@ export function AppShell() {
               accentClass:
                 item.key === 'porky'
                   ? 'text-pink-700 bg-pink-50/90'
-                  : item.key === 'admin'
-                    ? 'text-indigo-700 bg-indigo-50/90'
-                    : 'text-slate-950 bg-slate-100/90',
+                  : item.key === 'exams'
+                    ? 'text-violet-700 bg-violet-50/90'
+                    : item.key === 'admin'
+                      ? 'text-indigo-700 bg-indigo-50/90'
+                      : 'text-slate-950 bg-slate-100/90',
             }))}
             activeKey={tab}
             onSelect={(k) => setTab(k as TabKey)}
@@ -608,6 +623,13 @@ export function AppShell() {
               token={session.accessToken}
               onWordSavedToSrs={handleRefreshCards}
               onPracticeSpeech={handlePracticeSpeech}
+            />
+          )}
+          {tab === 'exams' && (
+            <CertExamHubView
+              locale={locale}
+              token={session.accessToken}
+              onXpUpdated={handleRefreshSummary}
             />
           )}
           {tab === 'profile' && (

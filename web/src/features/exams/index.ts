@@ -1,0 +1,2 @@
+export { CertExamHubView } from './CertExamHubView';
+

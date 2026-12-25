@@ -6,6 +6,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { GeminiPart, GeminiService } from '../../common/ai/gemini.service';
 import {
   AnalyzeUniversalVideoUrlDto,
   ExplainVideoLineDto,
@@ -260,7 +261,10 @@ export class VideoService {
   private readonly logger = new Logger(VideoService.name);
   private readonly videoCache = new Map<string, FetchYoutubeVideoResponse>();
 
-  constructor(private readonly configService: ConfigService) {}
+  constructor(
+    private readonly configService: ConfigService,
+    private readonly geminiService: GeminiService,
+  ) {}
 
   extractYoutubeVideoId(rawUrl: string): string | null {
     const trimmed = (rawUrl || '').trim();
@@ -436,75 +440,13 @@ export class VideoService {
     timeoutMs = 25000,
     temperature = 0.35,
   ): Promise<T> {
-    const apiKey = this.configService.get<string>('GEMINI_API_KEY')?.trim();
-    if (!apiKey) {
-      throw new Error('GEMINI_API_KEY is missing');
-    }
-    const configured =
-      this.configService.get<string>('GEMINI_MODEL')?.trim() ||
-      'gemini-3.5-flash-lite';
-    const models = Array.from(
-      new Set([
-        configured,
-        'gemini-3.5-flash',
-        'gemini-3.5-flash-lite',
-        'gemini-3.1-flash-lite',
-      ]),
-    );
-
-    let lastErr: Error | null = null;
-    for (const model of models) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
-      try {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
-          apiKey,
-        )}`;
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: controller.signal,
-          body: JSON.stringify({
-            contents: [{ parts }],
-            generationConfig: {
-              responseMimeType: 'application/json',
-              temperature,
-            },
-          }),
-        });
-        clearTimeout(timer);
-
-        if (!res.ok) {
-          lastErr = new Error(`Gemini HTTP ${res.status} (${model})`);
-          if (res.status === 429 || res.status >= 500 || res.status === 404) {
-            continue;
-          }
-          break;
-        }
-
-        const payload = (await res.json()) as {
-          candidates?: Array<{
-            content?: { parts?: Array<{ text?: string }> };
-          }>;
-        };
-        const rawText =
-          payload.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-        if (!rawText) {
-          lastErr = new Error(`Empty Gemini response (${model})`);
-          continue;
-        }
-        const cleaned = rawText
-          .replace(/^```json\s*/i, '')
-          .replace(/^```\s*/i, '')
-          .replace(/\s*```$/, '');
-        return JSON.parse(cleaned) as T;
-      } catch (err) {
-        clearTimeout(timer);
-        lastErr = err instanceof Error ? err : new Error(String(err));
-      }
-    }
-
-    throw lastErr || new Error('Gemini request failed');
+    return this.geminiService.generateJsonOrThrow<T>({
+      parts: parts as GeminiPart[],
+      timeoutMs,
+      temperature,
+      retryPrimary: false,
+      context: 'video',
+    });
   }
 
   private async translateViaMyMemory(

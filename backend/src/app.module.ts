@@ -2,6 +2,7 @@ import * as dns from 'dns';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
+import { GeminiModule } from './common/ai/gemini.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { UsersModule } from './modules/users/users.module';
 import { CurriculumModule } from './modules/curriculum/curriculum.module';
@@ -11,6 +12,7 @@ import { AiSpeechModule } from './modules/ai-speech/ai-speech.module';
 import { DictionaryModule } from './modules/dictionary/dictionary.module';
 import { RoleplayModule } from './modules/roleplay/roleplay.module';
 import { VideoModule } from './modules/video/video.module';
+import { ExamsModule } from './modules/exams/exams.module';
 
 @Module({
   imports: [
@@ -37,6 +39,7 @@ import { VideoModule } from './modules/video/video.module';
         };
       },
     }),
+    GeminiModule,
     AuthModule,
     UsersModule,
     CurriculumModule,
@@ -46,6 +49,7 @@ import { VideoModule } from './modules/video/video.module';
     DictionaryModule,
     RoleplayModule,
     VideoModule,
+    ExamsModule,
   ],
 })
 export class AppModule {}

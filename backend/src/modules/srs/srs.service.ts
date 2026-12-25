@@ -2,6 +2,7 @@ import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import { GeminiService } from '../../common/ai/gemini.service';
 import { UsersService } from '../users/users.service';
 import {
   ContextQuizCardInputDto,
@@ -37,6 +38,7 @@ export class SrsService {
     private readonly srsCardModel: Model<SrsCardDocument>,
     private readonly usersService: UsersService,
     private readonly configService: ConfigService,
+    private readonly geminiService: GeminiService,
   ) {}
 
   async getDueCards(userId: string, limit = 50) {
@@ -370,23 +372,7 @@ export class SrsService {
       }
     }
 
-    const apiKey = this.configService.get<string>('GEMINI_API_KEY')?.trim();
-    const configuredModel = this.configService
-      .get<string>('GEMINI_MODEL')
-      ?.trim();
-
-    if (toGenerate.length > 0 && apiKey) {
-      const candidateModels = Array.from(
-        new Set(
-          [
-            configuredModel,
-            'gemini-3.5-flash-lite',
-            'gemini-3.5-flash',
-            'gemini-3.1-flash-lite',
-          ].filter((m): m is string => Boolean(m && m.trim())),
-        ),
-      );
-
+    if (toGenerate.length > 0 && this.geminiService.isConfigured()) {
       const promptPayload = toGenerate.map((c) => ({
         cardId: c.cardId,
         term: c.term.trim(),
@@ -417,147 +403,102 @@ export class SrsService {
         .filter(Boolean)
         .join('\n');
 
-      for (const model of candidateModels) {
-        try {
-          const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
-            apiKey,
-          )}`;
-          const response = await fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: prompt }] }],
-              generationConfig: {
-                responseMimeType: 'application/json',
-                temperature: dto.fresh ? 0.85 : 0.45,
-              },
-            }),
-          });
+      const parsed = await this.geminiService.generateJson<{
+        questions?: Array<{
+          cardId?: string;
+          settingEmoji?: string;
+          settingLabelVi?: string;
+          situationVi?: string;
+          sentenceWithBlank?: string;
+          fullSentence?: string;
+          fullSentenceVi?: string;
+          correctOption?: string;
+          distractors?: string[];
+          usageTipVi?: string;
+        }>;
+      }>({
+        parts: [{ text: prompt }],
+        temperature: dto.fresh ? 0.85 : 0.45,
+        retryPrimary: false,
+        context: 'srs-context-quiz',
+      });
 
-          if (!response.ok) {
-            this.logger.warn(
-              `Context quiz Gemini model ${model} returned HTTP ${response.status}`,
-            );
-            continue;
-          }
+      if (parsed?.questions) {
+        const byId = new Map(toGenerate.map((c) => [c.cardId, c]));
+        for (const q of parsed.questions) {
+          if (!q.cardId) continue;
+          const orig = byId.get(q.cardId);
+          if (!orig) continue;
 
-          const payload = (await response.json()) as {
-            candidates?: Array<{
-              content?: { parts?: Array<{ text?: string }> };
-            }>;
-          };
-          const rawText =
-            payload.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? '';
-          if (!rawText) continue;
+          const correctOpt = (q.correctOption || orig.term).trim();
+          const rawDistractors = Array.isArray(q.distractors)
+            ? q.distractors
+                .map((d) => String(d || '').trim())
+                .filter(
+                  (d) =>
+                    Boolean(d) &&
+                    d.toLowerCase() !== correctOpt.toLowerCase(),
+                )
+            : [];
 
-          const cleaned = rawText
-            .replace(/^```json\s*/i, '')
-            .replace(/^```\s*/i, '')
-            .replace(/\s*```$/, '');
-          const parsed = JSON.parse(cleaned) as {
-            questions?: Array<{
-              cardId?: string;
-              settingEmoji?: string;
-              settingLabelVi?: string;
-              situationVi?: string;
-              sentenceWithBlank?: string;
-              fullSentence?: string;
-              fullSentenceVi?: string;
-              correctOption?: string;
-              distractors?: string[];
-              usageTipVi?: string;
-            }>;
-          };
-
-          const byId = new Map(toGenerate.map((c) => [c.cardId, c]));
-          for (const q of parsed.questions || []) {
-            if (!q.cardId) continue;
-            const orig = byId.get(q.cardId);
-            if (!orig) continue;
-
-            const correctOpt = (q.correctOption || orig.term).trim();
-            const rawDistractors = Array.isArray(q.distractors)
-              ? q.distractors
-                  .map((d) => String(d || '').trim())
-                  .filter(
-                    (d) =>
-                      Boolean(d) &&
-                      d.toLowerCase() !== correctOpt.toLowerCase(),
-                  )
-              : [];
-
-            const uniqueDistractors = Array.from(new Set(rawDistractors)).slice(
-              0,
-              3,
-            );
-            if (uniqueDistractors.length < 3) {
-              const fb = this.buildFallbackContextQuestion(orig, cards);
-              for (const opt of fb.options) {
-                if (uniqueDistractors.length >= 3) break;
-                if (
-                  opt.toLowerCase() !== correctOpt.toLowerCase() &&
-                  !uniqueDistractors.includes(opt)
-                ) {
-                  uniqueDistractors.push(opt);
-                }
+          const uniqueDistractors = Array.from(new Set(rawDistractors)).slice(
+            0,
+            3,
+          );
+          if (uniqueDistractors.length < 3) {
+            const fb = this.buildFallbackContextQuestion(orig, cards);
+            for (const opt of fb.options) {
+              if (uniqueDistractors.length >= 3) break;
+              if (
+                opt.toLowerCase() !== correctOpt.toLowerCase() &&
+                !uniqueDistractors.includes(opt)
+              ) {
+                uniqueDistractors.push(opt);
               }
             }
-
-            const options = [correctOpt, ...uniqueDistractors].sort(
-              () => Math.random() - 0.5,
-            );
-
-            const built: SrsContextQuestion = {
-              cardId: orig.cardId,
-              term: orig.term.trim(),
-              phonetic: orig.phonetic || '',
-              translation: orig.translation.trim(),
-              language: this.detectCardLanguage(
-                orig.term,
-                orig.language,
-                orig.phonetic,
-              ),
-              settingEmoji: (q.settingEmoji || '💬').trim().slice(0, 4),
-              settingLabelVi:
-                (q.settingLabelVi || 'Tình huống thực tế').trim(),
-              situationVi: (
-                q.situationVi ||
-                `Bạn muốn diễn đạt ý "${orig.translation.trim()}" trong tình huống thực tế:`
-              ).trim(),
-              sentenceWithBlank: (
-                q.sentenceWithBlank ||
-                `______`
-              ).trim(),
-              fullSentence: (q.fullSentence || orig.term).trim(),
-              fullSentenceVi: (q.fullSentenceVi || orig.translation).trim(),
-              options,
-              correctOption: correctOpt,
-              usageTipVi: (
-                q.usageTipVi ||
-                `"${orig.term.trim()}" dùng khi bạn muốn nói "${orig.translation.trim()}".`
-              ).trim(),
-            };
-
-            results.set(orig.cardId, built);
-
-            // Cache for instant repeat unless size cap exceeded
-            if (this.contextCache.size > 400) {
-              const firstKey = this.contextCache.keys().next().value;
-              if (firstKey) this.contextCache.delete(firstKey);
-            }
-            const cacheKey = `${orig.term.trim().toLowerCase()}::${orig.translation
-              .trim()
-              .toLowerCase()}`;
-            this.contextCache.set(cacheKey, built);
           }
 
-          break;
-        } catch (err) {
-          this.logger.warn(
-            `Context quiz generation error (${model}): ${
-              err instanceof Error ? err.message : String(err)
-            }`,
+          const options = [correctOpt, ...uniqueDistractors].sort(
+            () => Math.random() - 0.5,
           );
+
+          const built: SrsContextQuestion = {
+            cardId: orig.cardId,
+            term: orig.term.trim(),
+            phonetic: orig.phonetic || '',
+            translation: orig.translation.trim(),
+            language: this.detectCardLanguage(
+              orig.term,
+              orig.language,
+              orig.phonetic,
+            ),
+            settingEmoji: (q.settingEmoji || '💬').trim().slice(0, 4),
+            settingLabelVi: (q.settingLabelVi || 'Tình huống thực tế').trim(),
+            situationVi: (
+              q.situationVi ||
+              `Bạn muốn diễn đạt ý "${orig.translation.trim()}" trong tình huống thực tế:`
+            ).trim(),
+            sentenceWithBlank: (q.sentenceWithBlank || `______`).trim(),
+            fullSentence: (q.fullSentence || orig.term).trim(),
+            fullSentenceVi: (q.fullSentenceVi || orig.translation).trim(),
+            options,
+            correctOption: correctOpt,
+            usageTipVi: (
+              q.usageTipVi ||
+              `"${orig.term.trim()}" dùng khi bạn muốn nói "${orig.translation.trim()}".`
+            ).trim(),
+          };
+
+          results.set(orig.cardId, built);
+
+          if (this.contextCache.size > 400) {
+            const firstKey = this.contextCache.keys().next().value;
+            if (firstKey) this.contextCache.delete(firstKey);
+          }
+          const cacheKey = `${orig.term.trim().toLowerCase()}::${orig.translation
+            .trim()
+            .toLowerCase()}`;
+          this.contextCache.set(cacheKey, built);
         }
       }
     }

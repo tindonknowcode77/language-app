@@ -16,7 +16,13 @@ const LARGE_BODY_ROUTES = new Set([
   '/api/roleplay/reflex-evaluate',
   '/api/roleplay/patterns/practice',
   '/api/video/transcribe-audio',
+  '/api/exams/speaking/transcribe',
 ]);
+
+function isLargeBodyRoute(routePath: string): boolean {
+  if (LARGE_BODY_ROUTES.has(routePath)) return true;
+  return routePath.startsWith('/api/exams/') && routePath.endsWith('/submit');
+}
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, { bodyParser: false });
@@ -42,11 +48,11 @@ async function bootstrap() {
   const largeUrlEncoded = urlencoded({ extended: true, limit: '15mb' });
 
   app.use((req: Request, res: Response, next: NextFunction) => {
-    const parser = LARGE_BODY_ROUTES.has(req.path) ? largeJson : smallJson;
+    const parser = isLargeBodyRoute(req.path) ? largeJson : smallJson;
     parser(req, res, next);
   });
   app.use((req: Request, res: Response, next: NextFunction) => {
-    const parser = LARGE_BODY_ROUTES.has(req.path)
+    const parser = isLargeBodyRoute(req.path)
       ? largeUrlEncoded
       : smallUrlEncoded;
     parser(req, res, next);

@@ -7,6 +7,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import { GeminiPart, GeminiService } from '../../common/ai/gemini.service';
 import { WordPronunciationItem } from '../ai-speech/ai-speech.service';
 import { Vocab, VocabDocument } from '../curriculum/schemas/vocab.schema';
 import { SrsService } from '../srs/srs.service';
@@ -122,6 +123,7 @@ export class RoleplayService {
 
   constructor(
     private readonly configService: ConfigService,
+    private readonly geminiService: GeminiService,
     private readonly usersService: UsersService,
     private readonly srsService: SrsService,
     @InjectModel(Vocab.name)
@@ -160,123 +162,13 @@ export class RoleplayService {
     return found;
   }
 
-  private async callGeminiJson<T>(
-    parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }>,
-  ): Promise<T> {
-    const apiKey = this.configService.get<string>('GEMINI_API_KEY')?.trim();
-    if (!apiKey) {
-      throw new BadRequestException(
-        'GEMINI_API_KEY is required in backend/.env for AI Roleplay.',
-      );
-    }
-    const primaryModel = (
-      this.configService.get<string>('GEMINI_MODEL') || 'gemini-3.5-flash-lite'
-    ).trim();
-    const candidates = Array.from(
-      new Set([
-        primaryModel,
-        'gemini-3.5-flash-lite',
-        'gemini-3.5-flash',
-        'gemini-3.1-flash-lite',
-      ]),
-    );
-
-    const requestBody = JSON.stringify({
-      contents: [{ parts }],
-      generationConfig: {
-        responseMimeType: 'application/json',
-        temperature: 0.5,
-      },
+  private async callGeminiJson<T>(parts: GeminiPart[]): Promise<T> {
+    return this.geminiService.generateJsonOrThrow<T>({
+      parts,
+      temperature: 0.5,
+      timeoutMs: 25000,
+      context: 'roleplay',
     });
-
-    let lastStatus = 503;
-    let payload: {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    } | null = null;
-
-    for (let i = 0; i < candidates.length; i++) {
-      const model = candidates[i];
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
-        apiKey,
-      )}`;
-      const maxAttempts = i === 0 ? 2 : 1;
-
-      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 25000);
-        let response: Response;
-        try {
-          response = await fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            signal: controller.signal,
-            body: requestBody,
-          });
-        } catch {
-          clearTimeout(timer);
-          lastStatus = 504;
-          if (attempt < maxAttempts) {
-            await new Promise((r) => setTimeout(r, 600));
-          }
-          continue;
-        }
-        clearTimeout(timer);
-
-        if (response.ok) {
-          payload = (await response.json()) as {
-            candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-          };
-          if (i > 0) {
-            this.logger.log(`Gemini roleplay succeeded using fallback model "${model}"`);
-          }
-          break;
-        }
-
-        lastStatus = response.status;
-        const errBody = await response.text().catch(() => '');
-        const retryable = [429, 500, 502, 503, 504, 404].includes(response.status);
-
-        if (!retryable) {
-          this.logger.error(
-            `Gemini roleplay call failed on "${model}" (${response.status}): ${errBody}`,
-          );
-          throw new BadRequestException(
-            `Gemini AI request failed (HTTP ${response.status})`,
-          );
-        }
-
-        this.logger.warn(
-          `Gemini model "${model}" returned HTTP ${response.status} (attempt ${attempt}/${maxAttempts}), trying next...`,
-        );
-
-        if (attempt < maxAttempts) {
-          await new Promise((r) => setTimeout(r, 800));
-        }
-      }
-
-      if (payload) break;
-    }
-
-    if (!payload) {
-      throw new BadRequestException(
-        `Gemini AI đang quá tải tạm thời (HTTP ${lastStatus}). Vui lòng thử lại sau vài giây.`,
-      );
-    }
-
-    const raw = payload.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-    if (!raw) {
-      throw new BadRequestException('Gemini AI returned an empty response');
-    }
-
-    const cleaned = raw
-      .replace(/^```json\s*/i, '')
-      .replace(/^```\s*/i, '')
-      .replace(/\s*```$/, '');
-    try {
-      return JSON.parse(cleaned) as T;
-    } catch {
-      throw new BadRequestException('Failed to parse JSON from Gemini AI');
-    }
   }
 
   async generateCustomScenario(
