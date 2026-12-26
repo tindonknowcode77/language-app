@@ -12,6 +12,58 @@ export function createStarterSection(
   const uid = `${skill}-${Date.now().toString(36)}`;
   const unit: 'words' | 'chars' = cert === 'ielts' ? 'words' : 'chars';
 
+  if (skill === 'vocabulary') {
+    return {
+      id: uid,
+      skill: 'vocabulary',
+      title: `${cert.toUpperCase()} 文字・語彙 (Từ vựng & Kanji)`,
+      subtitle: 'Kanji Reading, Kanji Writing & Context Vocabulary',
+      durationMinutes: 10,
+      instructionsVi:
+        'Chọn cách đọc Kanji, chữ Kanji hoặc từ vựng thích hợp nhất cho mỗi câu.',
+      instructionsEn:
+        'Choose the correct Kanji reading, Kanji writing, or contextual vocabulary.',
+      questions: [
+        {
+          id: `${uid}-q1`,
+          number: 1,
+          type: 'multiple_choice',
+          prompt: 'あした ともだちと 【約束】が あります。(Chọn cách đọc đúng của 「約束」)',
+          options: ['やくそく', 'やすそく', 'やくぞく', 'やそく'],
+          correctAnswer: 'やくそく',
+          explanationVi: '約束 (やくそく) nghĩa là cuộc hẹn / lời hứa.',
+          explanationEn: '約束 is read やくそく (promise / appointment).',
+        },
+      ],
+    };
+  }
+
+  if (skill === 'grammar') {
+    return {
+      id: uid,
+      skill: 'grammar',
+      title: `${cert.toUpperCase()} 文法 (Ngữ pháp)`,
+      subtitle: 'Particles, Sentence Patterns & Conjugation',
+      durationMinutes: 10,
+      instructionsVi:
+        'Chọn trợ từ hoặc mẫu ngữ pháp chính xác nhất để hoàn thành câu.',
+      instructionsEn:
+        'Select the most accurate particle or grammar pattern to complete each sentence.',
+      questions: [
+        {
+          id: `${uid}-q1`,
+          number: 1,
+          type: 'multiple_choice',
+          prompt: 'まいにち 日本語を べんきょうした（　　）、少しずつ 話せるように なりました。',
+          options: ['おかげで', 'せいで', 'ばかりに', 'くせに'],
+          correctAnswer: 'おかげで',
+          explanationVi: '～おかげで dùng cho nguyên nhân dẫn đến kết quả tích cực ("nhờ có...").',
+          explanationEn: '～おかげで expresses a positive cause ("thanks to...").',
+        },
+      ],
+    };
+  }
+
   if (skill === 'listening') {
     return {
       id: uid,

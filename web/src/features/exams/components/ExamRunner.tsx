@@ -8,14 +8,17 @@ import {
   BookOpen,
   Clock,
   Headphones,
+  Languages,
   Loader2,
   Mic,
   Pause,
   PenTool,
   Play,
+  ScrollText,
   Send,
 } from 'lucide-react';
 import { ListeningSection } from '@/features/exams/components/ListeningSection';
+import { ObjectiveQuestionList } from '@/features/exams/components/ObjectiveQuestionList';
 import { ReadingSection } from '@/features/exams/components/ReadingSection';
 import {
   SpeakingSection,
@@ -47,6 +50,8 @@ interface Props {
 }
 
 const SKILL_ICON: Record<ExamSkill, React.ReactNode> = {
+  vocabulary: <Languages className="h-4 w-4" />,
+  grammar: <ScrollText className="h-4 w-4" />,
   listening: <Headphones className="h-4 w-4" />,
   reading: <BookOpen className="h-4 w-4" />,
   writing: <PenTool className="h-4 w-4" />,
@@ -313,7 +318,10 @@ export function ExamRunner({
               >
                 {SKILL_ICON[sec.skill]}
                 <span>
-                  {idx + 1}. {SKILL_STYLE[sec.skill].label}
+                  {idx + 1}.{' '}
+                  {isVi
+                    ? SKILL_STYLE[sec.skill].labelVi
+                    : SKILL_STYLE[sec.skill].labelEn}
                 </span>
                 <span
                   className={`text-[10px] px-1.5 py-0.5 rounded-full ${
@@ -347,7 +355,9 @@ export function ExamRunner({
               }`}
             >
               {SKILL_ICON[currentSection.skill]}
-              {currentSection.skill.toUpperCase()}
+              {isVi
+                ? SKILL_STYLE[currentSection.skill].labelVi
+                : SKILL_STYLE[currentSection.skill].labelEn}
             </span>
             <span className="text-xs text-slate-500">
               {currentSection.subtitle}
@@ -367,6 +377,20 @@ export function ExamRunner({
       </div>
 
       {/* Active Skill View */}
+      {(currentSection.skill === 'vocabulary' ||
+        currentSection.skill === 'grammar') && (
+        <ObjectiveQuestionList
+          questions={currentSection.questions ?? []}
+          answers={objectiveAnswers}
+          flagged={flaggedQuestions}
+          onAnswer={(qId, val) =>
+            setObjectiveAnswers((prev) => ({ ...prev, [qId]: val }))
+          }
+          onToggleFlag={toggleFlag}
+          isVi={isVi}
+        />
+      )}
+
       {currentSection.skill === 'listening' && (
         <ListeningSection
           section={currentSection}

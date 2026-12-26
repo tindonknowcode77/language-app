@@ -76,8 +76,24 @@ export class ExamGeneratorService {
       1;
 
     const certName = cert.toUpperCase();
-    const skillLabel =
-      dto.skill.charAt(0).toUpperCase() + dto.skill.slice(1);
+    const skillLabelMap: Record<ExamSkill, string> = {
+      listening: 'Listening',
+      reading: 'Reading',
+      writing: 'Writing',
+      speaking: 'Speaking',
+      vocabulary: 'Vocabulary & Kanji',
+      grammar: 'Grammar',
+    };
+    const skillLabelViMap: Record<ExamSkill, string> = {
+      listening: 'Nghe hiểu',
+      reading: 'Đọc hiểu',
+      writing: 'Viết',
+      speaking: 'Nói',
+      vocabulary: 'Từ vựng & Kanji',
+      grammar: 'Ngữ pháp',
+    };
+    const skillLabel = skillLabelMap[dto.skill] ?? dto.skill;
+    const skillLabelVi = skillLabelViMap[dto.skill] ?? skillLabel;
 
     const template: ExamTemplate = {
       id: examId,
@@ -89,8 +105,8 @@ export class ExamGeneratorService {
       cefr: levelMeta.cefr,
       skills: [dto.skill],
       title: `AI ${certName} ${skillLabel} Mini Test — ${topic}`,
-      titleVi: `Đề AI ${certName} ${skillLabel} — ${topic} (${levelMeta.bandRange})`,
-      descriptionVi: `Đề luyện thi ${certName} ${skillLabel} được tạo riêng theo chủ đề "${topic}" ở trình độ ${levelMeta.bandRange}.`,
+      titleVi: `Đề AI ${certName} ${skillLabelVi} — ${topic} (${levelMeta.bandRange})`,
+      descriptionVi: `Đề luyện thi ${certName} ${skillLabelVi} được tạo riêng theo chủ đề "${topic}" ở trình độ ${levelMeta.bandRange}.`,
       descriptionEn: `Custom AI-generated ${certName} ${skillLabel} mini test on "${topic}" at ${levelMeta.bandRange}.`,
       topic,
       durationMinutes: section.durationMinutes,
@@ -140,6 +156,8 @@ export class ExamGeneratorService {
     const lengthUnit = language === 'en' ? 'words' : 'chars';
 
     const schemaBySkill: Record<ExamSkill, string> = {
+      vocabulary: `Return JSON: {"title":"...","subtitle":"...","durationMinutes":10,"instructionsVi":"...","instructionsEn":"...","questions":[{"id":"q1","number":1,"type":"multiple_choice","prompt":"... (in ${langName}, testing Kanji reading, Kanji writing, context vocabulary, or synonyms/usage)","options":["...","...","...","..."],"correctAnswer":"...","explanationVi":"...","explanationEn":"..."}]} with 5 varied Vocabulary & Kanji questions.`,
+      grammar: `Return JSON: {"title":"...","subtitle":"...","durationMinutes":10,"instructionsVi":"...","instructionsEn":"...","questions":[{"id":"q1","number":1,"type":"multiple_choice","prompt":"... (in ${langName}, testing particles, sentence patterns, verb conjugations, or ★ star sentence ordering)","options":["...","...","...","..."],"correctAnswer":"...","explanationVi":"...","explanationEn":"..."}]} with 5 varied Grammar questions.`,
       listening: `Return JSON: {"title":"...","subtitle":"...","durationMinutes":10,"instructionsVi":"...","instructionsEn":"...","listeningContextVi":"...","listeningScript":[{"speaker":"Speaker A","voiceRole":"female","text":"... (in ${langName})"}],"questions":[{"id":"q1","number":1,"type":"multiple_choice","prompt":"... (in ${langName})","options":["...","...","...","..."],"correctAnswer":"...","explanationVi":"...","explanationEn":"...","evidenceQuote":"..."}]} with 6 script lines and 5 varied questions.`,
       reading: `Return JSON: {"title":"...","subtitle":"...","durationMinutes":15,"instructionsVi":"...","instructionsEn":"...","readingPassage":{"title":"...","subtitle":"...","paragraphs":[{"label":"A","text":"... (in ${langName})"},{"label":"B","text":"..."},{"label":"C","text":"..."},{"label":"D","text":"..."}]},"questions":[{"id":"q1","number":1,"type":"multiple_choice","prompt":"...","options":["...","...","...","..."],"correctAnswer":"...","explanationVi":"...","explanationEn":"...","evidenceQuote":"..."}]} with 4 rich paragraphs (A-D) and 5 varied questions.`,
       writing: `Return JSON: {"title":"...","subtitle":"...","durationMinutes":25,"instructionsVi":"...","instructionsEn":"...","writingTasks":[{"id":"w1","taskNumber":2,"title":"...","prompt":"... (in ${langName})","instructionVi":"...","minWords":${language === 'en' ? 200 : 180},"lengthUnit":"${lengthUnit}","suggestedMinutes":25,"outlineHintsVi":["...","...","..."],"modelAnswer":"... (in ${langName})","keyVocabulary":["...","...","...","..."]}]}`,

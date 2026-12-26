@@ -1,7 +1,10 @@
-import type { ExamLevelId, ExamSection, ExamTemplate } from '../exams.types';
+import type { ExamSection, ExamTemplate } from '../exams.types';
+import { JLPT_VOCAB_GRAMMAR_BY_LEVEL } from './jlpt-vocab-grammar.data';
+
+type JlptLevelId = 'jlpt_n5' | 'jlpt_n4' | 'jlpt_n3' | 'jlpt_n2' | 'jlpt_n1';
 
 interface JlptLevelBundle {
-  level: ExamLevelId;
+  level: JlptLevelId;
   code: string;
   cefr: string;
   topic: string;
@@ -11,8 +14,6 @@ interface JlptLevelBundle {
   fullDescEn: string;
   listening: ExamSection;
   reading: ExamSection;
-  writing: ExamSection;
-  speaking: ExamSection;
 }
 
 const JLPT_BUNDLES: JlptLevelBundle[] = [
@@ -25,9 +26,9 @@ const JLPT_BUNDLES: JlptLevelBundle[] = [
     fullTitleVi: 'Đề thi thử JLPT N5 Full 4 kỹ năng (Sơ cấp)',
     fullTitleEn: 'JLPT N5 Full 4-Skill Mock Test (Beginner)',
     fullDescVi:
-      'Đề luyện thi JLPT N5 tổng hợp Nghe hiểu (聴解), Đọc hiểu & Ngữ pháp căn bản, Viết đoạn ngắn và Giao tiếp sơ cấp.',
+      'Đề luyện thi chuẩn JLPT N5 gồm 4 kỹ năng chính: Từ vựng & Kanji (文字・語彙), Ngữ pháp (文法), Đọc hiểu (読解) và Nghe hiểu (聴解).',
     fullDescEn:
-      'Complete JLPT N5 mock test covering Listening, Reading/Grammar, beginner Writing, and Speaking.',
+      'Authentic JLPT N5 mock test covering all 4 official skills: Vocabulary & Kanji, Grammar, Reading, and Listening.',
     listening: {
       id: 'jlpt-n5-listening',
       skill: 'listening',
@@ -243,95 +244,6 @@ const JLPT_BUNDLES: JlptLevelBundle[] = [
         },
       ],
     },
-    writing: {
-      id: 'jlpt-n5-writing',
-      skill: 'writing',
-      title: '作文 (Sakubun) N5 — わたしの しゅうまつ (Cuối tuần của tôi)',
-      subtitle: 'Viết đoạn văn sơ cấp tiếng Nhật (tối thiểu 120 ký tự)',
-      durationMinutes: 15,
-      instructionsVi:
-        'Viết một đoạn văn ngắn bằng tiếng Nhật (dùng thể lịch sự です・ます, tối thiểu 120 ký tự) kể về những việc bạn thường làm vào cuối tuần.',
-      instructionsEn:
-        'Write a short Japanese paragraph (polite desu/masu form, min 120 characters) about your weekend.',
-      writingTasks: [
-        {
-          id: 'jn5-w-1',
-          taskNumber: 2,
-          title: '作文: わたしの すきな しゅうまつ (Cuối tuần yêu thích của tôi)',
-          prompt:
-            'あなたの しゅうまつに ついて かいてください。いつも なにを しますか。だれと すごしますか。どうして たのしいですか。(Hãy viết về cuối tuần của bạn: bạn thường làm gì, ở cùng ai và vì sao thấy vui?)',
-          instructionVi:
-            'Sử dụng thể lịch sự です／ます, các trợ từ cơ bản (は・を・で・に・と) và ít nhất 1 liên từ (それから・でも・から).',
-          minWords: 120,
-          lengthUnit: 'chars',
-          suggestedMinutes: 15,
-          outlineHintsVi: [
-            'Câu 1: Giới thiệu ngày nghỉ (どようびと にちようびは やすみです).',
-            'Câu 2–3: Buổi sáng/chiều làm gì, đi đâu với gia đình hoặc bạn bè.',
-            'Câu 4–5: Món ăn hoặc sở thích cuối tuần + cảm nhận (とても たのしいです).',
-          ],
-          modelAnswer:
-            'わたしの しゅうまつは とても たのしいです。どようびの あさは 八じごろ おきて、いえで あさごはんを つくります。ごごは ともだちと カフェへ いって、コーヒーを のみながら 日本語を べんきょうします。にちようびは かぞくと いっしょに こうえんを さんぽしたり、スーパーで かいものを したり します。よるは すきな えいがを みて、ゆっくり やすみます。しゅうまつが あるから、げつようびからも がんばれます。',
-          keyVocabulary: [
-            'しゅうまつ (cuối tuần)',
-            '～ながら (vừa... vừa)',
-            '～たり～たりします (làm việc này việc kia)',
-            'ゆっくり やすみます (nghỉ ngơi thư thả)',
-          ],
-        },
-      ],
-    },
-    speaking: {
-      id: 'jlpt-n5-speaking',
-      skill: 'speaking',
-      title: '会話 (Kaiwa) N5 — じこしょうかい & しゅみ (Tự giới thiệu & Sở thích)',
-      subtitle: 'Luyện nói tiếng Nhật sơ cấp với AI chấm phát âm & ngữ pháp',
-      durationMinutes: 8,
-      instructionsVi:
-        'Nghe câu hỏi bằng tiếng Nhật, bấm ghi âm trả lời (hoặc gõ câu trả lời bằng Hiragana/Kanji). AI giám khảo tiếng Nhật sẽ chấm điểm.',
-      instructionsEn:
-        'Listen to the Japanese prompts, record your voice (or type Japanese), and receive AI evaluation.',
-      speakingPrompts: [
-        {
-          id: 'jn5-s-1',
-          part: 1,
-          title: 'Part 1 — Tự giới thiệu bản thân (自己紹介)',
-          question:
-            'はじめまして。おなまえと、いま どこに すんでいるか おしえてください。日本語の べんきょうは どうですか。',
-          speakSeconds: 45,
-          tipsVi: 'Giới thiệu tên, nơi sống, lý do học tiếng Nhật và cảm nhận (むずかしいですが、おもしろいです).',
-          modelAnswer:
-            'はじめまして。ミンと もうします。いま ホーチミンしに すんでいます。だいがくせいです。にほんの アニメと りょうりが すきですから、まいにち 日本語を べんきょうしています。かんじは すこし むずかしいですが、とても おもしろいです。よろしく おねがいします。',
-          usefulPhrases: [
-            '～と もうします',
-            'いま ～に すんでいます',
-            '～は すこし むずかしいですが、おもしろいです',
-          ],
-        },
-        {
-          id: 'jn5-s-2',
-          part: 2,
-          title: 'Part 2 — Món ăn yêu thích (好きな食べ物)',
-          question:
-            'あなたの いちばん すきな たべものは なんですか。いつ、だれと たべますか。',
-          cueCardPoints: [
-            'Tên món ăn bạn thích nhất',
-            'Hương vị ra sao (あまい・からい・おいしい)',
-            'Bạn thường ăn ở đâu và cùng ai',
-          ],
-          prepSeconds: 30,
-          speakSeconds: 60,
-          tipsVi: 'Dùng tính từ đuôi い/な đơn giản, nối ý bằng そして hoặc いつも.',
-          modelAnswer:
-            'わたしの いちばん すきな たべものは ラーメンです。あたたかくて、とても おいしいです。とくに みそラーメンが すきです。いつも きんようびの よるに ともだちと えきの ちかくの みせで たべます。いつか 日本へ いって、ほんばの ラーメンを たべたいです。',
-          usefulPhrases: [
-            'いちばん すきな ～は …です',
-            'あたたかくて、おいしいです',
-            'いつか ～たいです',
-          ],
-        },
-      ],
-    },
   },
 
   // ================= JLPT N4 =================
@@ -343,9 +255,9 @@ const JLPT_BUNDLES: JlptLevelBundle[] = [
     fullTitleVi: 'Đề thi thử JLPT N4 Full 4 kỹ năng (Sơ trung cấp)',
     fullTitleEn: 'JLPT N4 Full 4-Skill Mock Test (Elementary)',
     fullDescVi:
-      'Luyện đầy đủ 4 kỹ năng mức N4: nghe hiểu hội thoại nơi làm thêm, đọc hiểu thể điều kiện/bị động cơ bản, viết email xin đổi ca và hội thoại thực tế.',
+      'Luyện đầy đủ 4 kỹ năng chuẩn JLPT N4: Từ vựng & Kanji (文字・語彙), Ngữ pháp (文法), Đọc hiểu (読解) và Nghe hiểu (聴解).',
     fullDescEn:
-      'Complete JLPT N4 mock test with workplace dialogue, grammar/reading, polite message writing, and speaking.',
+      'Authentic JLPT N4 mock test covering Vocabulary & Kanji, Grammar, Reading, and Listening.',
     listening: {
       id: 'jlpt-n4-listening',
       skill: 'listening',
@@ -567,80 +479,6 @@ const JLPT_BUNDLES: JlptLevelBundle[] = [
         },
       ],
     },
-    writing: {
-      id: 'jlpt-n4-writing',
-      skill: 'writing',
-      title: '作文 (Sakubun) N4 — 日本語を 勉強する りゆう (Lý do học tiếng Nhật)',
-      subtitle: 'Viết đoạn văn N4 (tối thiểu 180 ký tự)',
-      durationMinutes: 20,
-      instructionsVi:
-        'Viết một bài ngắn tiếng Nhật (tối thiểu 180 ký tự) trình bày lý do bạn học tiếng Nhật, phương pháp học và mục tiêu trong tương lai.',
-      instructionsEn:
-        'Write a JLPT N4 paragraph (min 180 characters) about why you study Japanese, how you practice, and your future goal.',
-      writingTasks: [
-        {
-          id: 'jn4-w-1',
-          taskNumber: 2,
-          title: '作文: わたしが 日本語を 勉強している りゆうと ゆめ',
-          prompt:
-            'あなたが 日本語を 勉強しはじめた りゆう、まいにちの 勉強方法、そして 将来（しょうらい） 日本語を つかって してみたい ことに ついて 書いて ください。',
-          instructionVi:
-            'Cố gắng sử dụng các mẫu ngữ pháp N4: ～ようになりました, ～ために, ～と思います, ～てみたいです.',
-          minWords: 180,
-          lengthUnit: 'chars',
-          suggestedMinutes: 20,
-          outlineHintsVi: [
-            'Lý do bắt đầu (日本の文化や仕事に興味があって、一年まえから勉強をはじめました).',
-            'Cách học mỗi ngày (まいにちニュースを聞いたり、単語を復習したりしています).',
-            'Sự tiến bộ (少しずつ日本語で話せるようになりました).',
-            'Mục tiêu tương lai (将来は日本の会社で働いてみたいと思います).',
-          ],
-          modelAnswer:
-            'わたしは 一年まえから 日本語を 勉強しはじめました。さいしょは 日本の アニメや ドラマが 好きだったからですが、今は 日本の 技術や 文化にも とても 興味が あります。まいにち 大学へ 行く まえに 三十分ぐらい 単語と 漢字を 復習して、夜は 日本語の 動画を 見る ように しています。さいきん、少しずつ じぶんの 気持ちを 日本語で 伝えられる ように なりました。将来は JLPT N2に 合格して、日本の IT会社で 働いてみたいと 思います。その ために、これからも 毎日 がんばります。',
-          keyVocabulary: [
-            '～に興味がある (quan tâm tới)',
-            '～ようにしている (cố gắng duy trì thói quen)',
-            '～ようになりました (đã trở nên có thể)',
-            '～に合格する (đỗ kỳ thi)',
-          ],
-        },
-      ],
-    },
-    speaking: {
-      id: 'jlpt-n4-speaking',
-      skill: 'speaking',
-      title: '会話 (Kaiwa) N4 — 旅行の思い出 & 勉強の工夫',
-      subtitle: 'Hội thoại & Miêu tả trải nghiệm trình độ N4',
-      durationMinutes: 10,
-      instructionsVi:
-        'Trả lời các câu hỏi về kỷ niệm du lịch và cách học ngoại ngữ bằng tiếng Nhật tự nhiên.',
-      instructionsEn:
-        'Respond in Japanese about a memorable trip and your study habits.',
-      speakingPrompts: [
-        {
-          id: 'jn4-s-1',
-          part: 2,
-          title: 'Part 2 — Kỷ niệm một chuyến đi đáng nhớ (思い出の旅行)',
-          question:
-            'いままで 行った ところで、いちばん 思い出に のこっている 場所について 話して ください。',
-          cueCardPoints: [
-            'Đó là đâu và đi khi nào (いつ・どこへ)',
-            'Đi cùng ai và đã làm gì ở đó',
-            'Vì sao nơi đó để lại kỷ niệm sâu sắc',
-          ],
-          prepSeconds: 45,
-          speakSeconds: 90,
-          tipsVi: 'Dùng tốt thì quá khứ (～ました・～かった) và mẫu ～たり～たりしました.',
-          modelAnswer:
-            '去年の 夏休みに 家族と ダラットへ 旅行に 行った ことが いちばん 思い出に のこっています。ダラットは 山の 上に あって、夏でも とても すずしかったです。そこで きれいな 花ばたけを 見たり、あたたかい 豆乳を 飲んだり しました。夜の 市場は 人が おおくて にぎやかでした。家族みんなと ゆっくり 話せたので、また ぜひ 行きたいと 思います。',
-          usefulPhrases: [
-            'いちばん 思い出に のこっているのは…',
-            '～でも とても すずしかったです',
-            'また ぜひ 行きたいと 思います',
-          ],
-        },
-      ],
-    },
   },
 
   // ================= JLPT N3 =================
@@ -652,9 +490,9 @@ const JLPT_BUNDLES: JlptLevelBundle[] = [
     fullTitleVi: 'Đề thi thử JLPT N3 Full 4 kỹ năng (Trung cấp)',
     fullTitleEn: 'JLPT N3 Full 4-Skill Mock Test (Intermediate)',
     fullDescVi:
-      'Đề thi chuẩn trung cấp N3 với bài nghe giải thích quy định công ty, bài đọc phân tích xu hướng xã hội, viết bày tỏ quan điểm và thảo luận tiếng Nhật.',
+      'Đề thi chuẩn trung cấp JLPT N3 gồm 4 phần thi chính: Từ vựng & Kanji (文字・語彙), Ngữ pháp (文法), Đọc hiểu (読解) và Nghe hiểu (聴解).',
     fullDescEn:
-      'Intermediate JLPT N3 4-skill mock test with workplace audio, social-trend reading, opinion essay, and discussion.',
+      'Intermediate JLPT N3 4-skill mock test covering Vocabulary & Kanji, Grammar, Reading, and Listening.',
     listening: {
       id: 'jlpt-n3-listening',
       skill: 'listening',
@@ -881,75 +719,6 @@ const JLPT_BUNDLES: JlptLevelBundle[] = [
         },
       ],
     },
-    writing: {
-      id: 'jlpt-n3-writing',
-      skill: 'writing',
-      title: '作文 (Sakubun) N3 — キャッシュレス決済のメリットと注意点',
-      subtitle: 'Viết luận trung cấp N3 (tối thiểu 250 ký tự)',
-      durationMinutes: 25,
-      instructionsVi:
-        'Viết bài luận ngắn tiếng Nhật (tối thiểu 250 ký tự) về ưu điểm và lưu ý của thanh toán không tiền mặt (キャッシュレス決済).',
-      instructionsEn:
-        'Write a JLPT N3 opinion essay (min 250 characters) on cashless payments.',
-      writingTasks: [
-        {
-          id: 'jn3-w-1',
-          taskNumber: 2,
-          title: '作文: 現金とキャッシュレス決済、どちらが便利だと思いますか',
-          prompt:
-            '最近、スマートフォンやカードを使ったキャッシュレス決済が急速に広がっています。キャッシュレス決済のメリットとデメリットを挙げて、あなたの意見を250字以上で書いてください。',
-          instructionVi:
-            'Dùng cấu trúc N3: ～につれて, 一方で (mặt khác), ～おかげで, ～という意見もあるが.',
-          minWords: 250,
-          lengthUnit: 'chars',
-          suggestedMinutes: 25,
-          outlineHintsVi: [
-            'Mở bài: Xu hướng thanh toán không tiền mặt tăng nhanh và quan điểm ủng hộ nhưng cần quản lý chi tiêu.',
-            'Ưu điểm: Nhanh gọn, không cần cầm tiền lẻ, dễ theo dõi lịch sử giao dịch trên app.',
-            'Nhược điểm: Dễ tiêu quá tay, khó dùng khi mất điện/mất mạng.',
-            'Kết bài: Nên kết hợp linh hoạt và luôn mang một ít tiền mặt dự phòng.',
-          ],
-          modelAnswer:
-            '近年、スマートフォンやクレジットカードを使ったキャッシュレス決済が急速に普及しています。わたしはキャッシュレス決済はとても便利だと思いますが、使い方には少し注意が必要だと考えます。\n\nまず、一番のメリットは会計のスピードと手軽さです。小銭を探す手間がなくなり、レジの待ち時間も短くなりました。また、アプリに利用履歴が自動で残るおかげで、毎月の家計管理がしやすくなったと感じています。\n\n一方で、現金を手で払わないため、お金を使っている実感がわきにくく、つい買いすぎてしまうというデメリットもあります。さらに、災害や通信トラブルでシステムが止まったときには使えなくなる恐れがあります。\n\nしたがって、ふだんは便利なキャッシュレスを活用しつつも、いざというときのために少額の現金も持ち歩くのが最も安心な方法だと思います。',
-          keyVocabulary: [
-            '急速に普及する (phổ biến nhanh chóng)',
-            '～おかげで (nhờ có)',
-            '一方で (mặt khác)',
-            '利用履歴 (lịch sử giao dịch)',
-            'したがって (do đó)',
-          ],
-        },
-      ],
-    },
-    speaking: {
-      id: 'jlpt-n3-speaking',
-      skill: 'speaking',
-      title: '会話 (Kaiwa) N3 — オンライン授業 vs 対面授業',
-      subtitle: 'Trình bày quan điểm & phản biện mức N3',
-      durationMinutes: 10,
-      instructionsVi:
-        'Nghe đề bài và trình bày ý kiến so sánh giữa học trực tuyến và học trực tiếp bằng tiếng Nhật.',
-      instructionsEn:
-        'Express and justify your opinion comparing online and in-person classes in Japanese.',
-      speakingPrompts: [
-        {
-          id: 'jn3-s-1',
-          part: 3,
-          title: 'Thảo luận N3 — Học Online hay Trực tiếp tốt hơn?',
-          question:
-            'オンライン授業と 対面（たいめん）授業では、どちらの ほうが 効果的だと 思いますか。理由も 教えて ください。',
-          speakSeconds: 90,
-          tipsVi: 'Dùng khung: 結論 (Kết luận) → メリット (Ưu điểm 1 bên) → しかし (Tuy nhiên mặt kia) → まとめ (Tổng kết).',
-          modelAnswer:
-            'わたしは、目的に合わせて両方を組み合わせるのがいちばん効果的だと思います。オンライン授業は通学時間がかからないうえに、録画を見直して復習できる点がとても便利です。しかし、先生やクラスメートと直接コミュニケーションを取りながら議論する力は、やはり対面授業のほうが身につきやすいと感じます。ですから、知識を学ぶ講義はオンラインで、実践やディスカッションは対面で行うのが理想的です。',
-          usefulPhrases: [
-            '～うえに (hơn nữa)',
-            '身につきやすい (dễ thấm nhuần/rèn luyện)',
-            '～のが理想的です (là lý tưởng nhất)',
-          ],
-        },
-      ],
-    },
   },
 
   // ================= JLPT N2 =================
@@ -961,9 +730,9 @@ const JLPT_BUNDLES: JlptLevelBundle[] = [
     fullTitleVi: 'Đề thi thử JLPT N2 Full 4 kỹ năng (Trung cao cấp)',
     fullTitleEn: 'JLPT N2 Full 4-Skill Mock Test (Upper-Intermediate)',
     fullDescVi:
-      'Chuẩn N2 cho du học và việc làm tại Nhật: nghe thảo luận kinh doanh, đọc hiểu phân tích lập luận, viết tiểu luận học thuật và phỏng vấn/thảo luận N2.',
+      'Chuẩn JLPT N2 cho du học và việc làm tại Nhật với 4 phần thi chuẩn: Từ vựng & Kanji (文字・語彙), Ngữ pháp (文法), Đọc hiểu (読解) và Nghe hiểu (聴解).',
     fullDescEn:
-      'JLPT N2 business & academic mock test across all 4 skills.',
+      'JLPT N2 business & academic mock test covering Vocabulary & Kanji, Grammar, Reading, and Listening.',
     listening: {
       id: 'jlpt-n2-listening',
       skill: 'listening',
@@ -1193,75 +962,6 @@ const JLPT_BUNDLES: JlptLevelBundle[] = [
         },
       ],
     },
-    writing: {
-      id: 'jlpt-n2-writing',
-      skill: 'writing',
-      title: '小論文 (Shouronbun) N2 — AI時代の外国語学習の意義',
-      subtitle: 'Viết tiểu luận N2 (tối thiểu 320 ký tự)',
-      durationMinutes: 30,
-      instructionsVi:
-        'Viết bài tiểu luận tiếng Nhật (tối thiểu 320 ký tự) trình bày quan điểm về giá trị của việc học ngoại ngữ trong kỷ nguyên máy dịch AI.',
-      instructionsEn:
-        'Write a JLPT N2 essay (min 320 characters) on the value of learning foreign languages in the era of AI translators.',
-      writingTasks: [
-        {
-          id: 'jn2-w-1',
-          taskNumber: 2,
-          title: '小論文: 翻訳AIが進化しても外国語を学ぶ意味はあるか',
-          prompt:
-            '高精度な翻訳AIが普及する中、「わざわざ時間とお金をかけて外国語を学ぶ必要はない」という意見もあります。あなたはこの意見に賛成ですか、反対ですか。具体的な理由を挙げて320字以上で論じてください。',
-          instructionVi:
-            'Sử dụng văn phong học thuật lịch sự (です・ます hoặc だ・である thống nhất), vận dụng ngữ pháp N2 như ～にもかかわらず, ～にとどまらず, ～からこそ.',
-          minWords: 320,
-          lengthUnit: 'chars',
-          suggestedMinutes: 30,
-          outlineHintsVi: [
-            'Đặt vấn đề + khẳng định lập trường: Dù AI dịch rất tiện, việc tự học ngoại ngữ vẫn cực kỳ có ý nghĩa.',
-            'Lý do 1: Giao tiếp thật không chỉ là đổi nghĩa từ mà còn là sắc thái, văn hóa và xây dựng lòng tin trực tiếp.',
-            'Lý do 2: Học ngôn ngữ mới mở rộng tư duy đa chiều và giúp kiểm chứng khi AI dịch sai ngữ cảnh.',
-            'Kết luận: AI là công cụ hỗ trợ, không thể thay thế năng lực ngôn ngữ của con người.',
-          ],
-          modelAnswer:
-            '翻訳AIの精度が飛躍的に向上した今日、外国語を学ぶ必要性を疑問視する声もある。しかし、私はAIがどれほど進化しても、自らの言葉で外国語を習得する意義は決して失われないと考える。\n\n第一に、言語は単なる情報伝達の道具にとどまらず、相手との信頼関係を築く架け橋だからである。ビジネス交渉や日常の対話において、翻訳機を介さずに相手の言葉を直接理解し、微妙なニュアンスや敬意を込めて返答できるからこそ、深い共感が生まれる。\n\n第二に、外国語を学ぶことは異なる価値観や論理構造に触れ、視野を広げる貴重な機会となる。さらに、専門分野ではAIが文脈を取り違える恐れもあるため、最終的な判断を行う人間の語学力は不可欠だ。\n\n以上の理由から、翻訳AIはあくまで学習や実務を支える補助ツールとして活用すべきであり、外国語を学び続ける価値は今後も揺るがないと言える。',
-          keyVocabulary: [
-            '飛躍的に向上する (cải thiện vượt bậc)',
-            '～にとどまらず (không chỉ dừng lại ở)',
-            '～からこそ (chính vì thế mà)',
-            '文脈を取り違える (hiểu nhầm ngữ cảnh)',
-            '不可欠だ (không thể thiếu)',
-          ],
-        },
-      ],
-    },
-    speaking: {
-      id: 'jlpt-n2-speaking',
-      skill: 'speaking',
-      title: '面接・議論 N2 — 日本で働くうえで大切にしたいこと',
-      subtitle: 'Phỏng vấn & trình bày quan điểm chuyên nghiệp N2',
-      durationMinutes: 10,
-      instructionsVi:
-        'Luyện trả lời câu hỏi phỏng vấn/thảo luận bằng tiếng Nhật lịch sự (Keigo cơ bản & lập luận chặt chẽ).',
-      instructionsEn:
-        'Practice professional Japanese interview & discussion responses at N2 level.',
-      speakingPrompts: [
-        {
-          id: 'jn2-s-1',
-          part: 3,
-          title: 'Phỏng vấn & Thảo luận N2 — Giao tiếp đa văn hóa trong công việc',
-          question:
-            '異なる文化を持つ人たちと 一緒に 働くとき、最も 大切な ことは 何だと 思いますか。具体的な 例を 挙げて 話して ください。',
-          speakSeconds: 90,
-          tipsVi: 'Nêu 1 nguyên tắc cốt lõi (ví dụ: 相手の背景を尊重し、言葉で丁寧に確認する) rồi kể 1 tình huống cụ thể.',
-          modelAnswer:
-            '異なる文化を持つ仲間と働くうえで最も大切なのは、「当たり前」を前提にせず、丁寧に言葉で確認し合う姿勢だと思います。たとえば、日本では空気を読んで察することが重視されがちですが、海外出身のメンバーには明確な期限や目的を言語化して伝えたほうが誤解を防げます。私自身、大学のグループワークで役割分担を文書にまとめて共有したところ、全員が安心して力を発揮できるようになりました。違いを障壁ではなく強みとして生かすことが重要だと考えています。',
-          usefulPhrases: [
-            '～を前提にせず (không mặc định rằng)',
-            '言語化して伝える (diễn đạt rõ bằng lời)',
-            '違いを強みとして生かす (biến khác biệt thành điểm mạnh)',
-          ],
-        },
-      ],
-    },
   },
 
   // ================= JLPT N1 =================
@@ -1273,9 +973,9 @@ const JLPT_BUNDLES: JlptLevelBundle[] = [
     fullTitleVi: 'Đề thi thử JLPT N1 Full 4 kỹ năng (Cao cấp)',
     fullTitleEn: 'JLPT N1 Full 4-Skill Mock Test (Advanced)',
     fullDescVi:
-      'Thử thách cao nhất của tiếng Nhật (JLPT N1): nghe diễn thuyết học thuật, đọc phê bình tinh tế, viết luận chuyên sâu và biện luận trình độ C1.',
+      'Thử thách cao nhất của tiếng Nhật (JLPT N1) với 4 phần thi chuẩn: Từ vựng & Kanji (文字・語彙), Ngữ pháp (文法), Đọc hiểu phê bình (読解) và Nghe hiểu học thuật (聴解).',
     fullDescEn:
-      'Advanced JLPT N1 mock test featuring academic lecture listening, nuanced critical reading, essay writing, and C1 speaking.',
+      'Advanced JLPT N1 mock test featuring Vocabulary & Kanji, Grammar, nuanced critical Reading, and academic lecture Listening.',
     listening: {
       id: 'jlpt-n1-listening',
       skill: 'listening',
@@ -1500,75 +1200,6 @@ const JLPT_BUNDLES: JlptLevelBundle[] = [
         },
       ],
     },
-    writing: {
-      id: 'jlpt-n1-writing',
-      skill: 'writing',
-      title: '小論文 (Shouronbun) N1 — 効率主義社会と「無駄」の価値',
-      subtitle: 'Viết luận học thuật cao cấp N1 (tối thiểu 400 ký tự)',
-      durationMinutes: 35,
-      instructionsVi:
-        'Viết bài tiểu luận trình độ JLPT N1 (tối thiểu 400 ký tự) phân tích giá trị của những trải nghiệm tưởng chừng "vô ích/dư thừa" trong xã hội đề cao hiệu suất.',
-      instructionsEn:
-        'Write a JLPT N1 academic essay (min 400 characters) analyzing the value of seemingly unproductive experiences in an efficiency-driven society.',
-      writingTasks: [
-        {
-          id: 'jn1-w-1',
-          taskNumber: 2,
-          title: '小論文: タイムパフォーマンス重視の時代に「寄り道」は必要か',
-          prompt:
-            '動画を倍速で視聴するなど、時間対効果（タイパ）を重視する風潮が強まっています。効率を追求することの功罪を踏まえ、一見「無駄」に見える寄り道や試行錯誤の意義について400字以上で論じてください。',
-          instructionVi:
-            'Triển khai chặt chẽ theo 4 đoạn: Đặt vấn đề -> Mặt tích cực của hiệu suất -> Hạn chế & giá trị sâu xa của trải nghiệm "đi đường vòng" -> Kết luận sắc bén.',
-          minWords: 400,
-          lengthUnit: 'chars',
-          suggestedMinutes: 35,
-          outlineHintsVi: [
-            'Đặt vấn đề: Văn hóa "taipa" (time-performance) phổ biến ở giới trẻ và công sở.',
-            'Công nhận mặt hợp lý: Tiết kiệm thời gian trong tác vụ lặp lại, tiếp cận lượng thông tin lớn.',
-            'Phản biện sâu: Cắt bỏ hoàn toàn thử-sai và "đường vòng" sẽ làm mất trực giác sáng tạo và chiều sâu cảm xúc.',
-            'Kết luận: Cần phân biệt giữa việc tối ưu công việc hành chính và việc dành không gian chậm rãi cho tư duy, nghệ thuật, mối quan hệ.',
-          ],
-          modelAnswer:
-            '近年、動画の倍速視聴や要約サービスの活用に象徴されるように、費やした時間に対する成果を最大化する「タイムパフォーマンス」志向が社会全体に浸透しつつある。膨大な情報が飛び交う現代において、定型的な作業や情報収集を効率化する姿勢自体はきわめて合理的であり、多忙な生活にゆとりをもたらす側面を否定することはできない。\n\nしかしながら、あらゆる営みを短期的な損得や効率の物差しだけで測ろうとすれば、私たちは思考の奥行きと創造性の源泉を失いかねない。科学史上の画期的な発見や心に残る芸術作品の多くは、明確な目標から外れた「寄り道」や、一見すると無意味な試行錯誤の蓄積から生まれてきた。答えに最短距離で到達することばかりを優先すれば、予期せぬ違和感に立ち止まり、問いそのものを再構築する契機が失われてしまうのである。\n\nしたがって重要なのは、効率化を全面的に肯定あるいは否定することではなく、その適用範囲を見極める知恵である。事務的な手続きでは徹底して効率を追求する一方、読書や対話、創作といった人間の内面を耕す領域においては、あえて遠回りを楽しむ余裕を守り抜くことこそ、成熟した社会の条件と言えるだろう。',
-          keyVocabulary: [
-            '浸透しつつある (đang dần thấm sâu)',
-            '～を否定することはできない (không thể phủ nhận)',
-            '思考の奥行き (chiều sâu tư duy)',
-            '適用範囲を見極める (xác định đúng phạm vi áp dụng)',
-            '守り抜く (bảo vệ đến cùng)',
-          ],
-        },
-      ],
-    },
-    speaking: {
-      id: 'jlpt-n1-speaking',
-      skill: 'speaking',
-      title: '議論 (Giron) N1 — 技術革新と人間の役割',
-      subtitle: 'Biện luận học thuật & sắc thái tinh tế C1',
-      durationMinutes: 12,
-      instructionsVi:
-        'Biện luận chuyên sâu bằng tiếng Nhật trình độ N1, kết hợp dẫn chứng và góc nhìn phản biện cân bằng.',
-      instructionsEn:
-        'Deliver a nuanced C1-level Japanese argument with balanced counterpoints.',
-      speakingPrompts: [
-        {
-          id: 'jn1-s-1',
-          part: 3,
-          title: 'Biện luận N1 — Tối ưu hóa bằng thuật toán có làm thu hẹp thế giới quan?',
-          question:
-            'SNSや動画サイトのおすすめアルゴリズムは、私たちの生活を便利にする一方で、視野を狭めるのではないかという指摘があります。あなたはどう考えますか。',
-          speakSeconds: 105,
-          tipsVi: 'Dùng từ vựng học thuật (フィルターバブル, 利便性, 主体的に選び取る) và giữ mạch diễn đạt trôi chảy, tự nhiên.',
-          modelAnswer:
-            '確かに、個人の好みに最適化されたアルゴリズムは、膨大な情報の中から必要なものを瞬時に見つけ出してくれるという点で非常に有用です。一方で、自分が心地よいと感じる意見ばかりが表示され続ける、いわゆるフィルターバブル現象によって、異なる価値観に触れる機会が意図せず奪われている側面も否めません。ただ、技術そのものを悪者にするのではなく、利用者側が意識的に専門外の書籍を手に取ったり、あえて反対意見の記事を読んだりして、情報の入り口を多様に保つリテラシーを養うことが不可欠だと思います。',
-          usefulPhrases: [
-            '～という点で非常に有用です',
-            '～側面も否めません (không thể phủ nhận khía cạnh...)',
-            'リテラシーを養うことが不可欠です',
-          ],
-        },
-      ],
-    },
   },
 ];
 
@@ -1576,16 +1207,17 @@ function buildJlptExams(): ExamTemplate[] {
   const result: ExamTemplate[] = [];
   for (const b of JLPT_BUNDLES) {
     const baseSlug = b.level.replace('_', '-');
+    const vg = JLPT_VOCAB_GRAMMAR_BY_LEVEL[b.level];
     const totalDuration =
-      b.listening.durationMinutes +
+      vg.vocabulary.durationMinutes +
+      vg.grammar.durationMinutes +
       b.reading.durationMinutes +
-      b.writing.durationMinutes +
-      b.speaking.durationMinutes;
+      b.listening.durationMinutes;
     const totalQ =
-      (b.listening.questions?.length ?? 0) +
+      (vg.vocabulary.questions?.length ?? 0) +
+      (vg.grammar.questions?.length ?? 0) +
       (b.reading.questions?.length ?? 0) +
-      (b.writing.writingTasks?.length ?? 0) +
-      (b.speaking.speakingPrompts?.length ?? 0);
+      (b.listening.questions?.length ?? 0);
 
     result.push(
       {
@@ -1596,7 +1228,7 @@ function buildJlptExams(): ExamTemplate[] {
         level: b.level,
         bandRange: b.code,
         cefr: b.cefr,
-        skills: ['listening', 'reading', 'writing', 'speaking'],
+        skills: ['vocabulary', 'grammar', 'reading', 'listening'],
         title: b.fullTitleEn,
         titleVi: b.fullTitleVi,
         descriptionVi: b.fullDescVi,
@@ -1604,25 +1236,43 @@ function buildJlptExams(): ExamTemplate[] {
         topic: b.topic,
         durationMinutes: totalDuration,
         questionCount: totalQ,
-        sections: [b.listening, b.reading, b.writing, b.speaking],
+        sections: [vg.vocabulary, vg.grammar, b.reading, b.listening],
       },
       {
-        id: `${baseSlug}-mini-listening`,
+        id: `${baseSlug}-mini-vocabulary`,
         cert: 'jlpt',
         language: 'ja',
         mode: 'mini',
         level: b.level,
         bandRange: b.code,
         cefr: b.cefr,
-        skills: ['listening'],
-        title: `${b.code} Listening Mini Test — ${b.listening.title}`,
-        titleVi: `Mini Test Nghe hiểu ${b.code} — ${b.listening.title}`,
-        descriptionVi: b.listening.instructionsVi,
-        descriptionEn: b.listening.instructionsEn,
+        skills: ['vocabulary'],
+        title: `${b.code} Vocabulary & Kanji Mini Test — ${vg.vocabulary.title}`,
+        titleVi: `Mini Test Từ vựng & Kanji ${b.code} — ${vg.vocabulary.title}`,
+        descriptionVi: vg.vocabulary.instructionsVi,
+        descriptionEn: vg.vocabulary.instructionsEn,
         topic: b.topic,
-        durationMinutes: b.listening.durationMinutes,
-        questionCount: b.listening.questions?.length ?? 5,
-        sections: [b.listening],
+        durationMinutes: vg.vocabulary.durationMinutes,
+        questionCount: vg.vocabulary.questions?.length ?? 5,
+        sections: [vg.vocabulary],
+      },
+      {
+        id: `${baseSlug}-mini-grammar`,
+        cert: 'jlpt',
+        language: 'ja',
+        mode: 'mini',
+        level: b.level,
+        bandRange: b.code,
+        cefr: b.cefr,
+        skills: ['grammar'],
+        title: `${b.code} Grammar Mini Test — ${vg.grammar.title}`,
+        titleVi: `Mini Test Ngữ pháp ${b.code} — ${vg.grammar.title}`,
+        descriptionVi: vg.grammar.instructionsVi,
+        descriptionEn: vg.grammar.instructionsEn,
+        topic: b.topic,
+        durationMinutes: vg.grammar.durationMinutes,
+        questionCount: vg.grammar.questions?.length ?? 5,
+        sections: [vg.grammar],
       },
       {
         id: `${baseSlug}-mini-reading`,
@@ -1643,40 +1293,22 @@ function buildJlptExams(): ExamTemplate[] {
         sections: [b.reading],
       },
       {
-        id: `${baseSlug}-mini-writing`,
+        id: `${baseSlug}-mini-listening`,
         cert: 'jlpt',
         language: 'ja',
         mode: 'mini',
         level: b.level,
         bandRange: b.code,
         cefr: b.cefr,
-        skills: ['writing'],
-        title: `${b.code} Writing Mini Test — ${b.writing.title}`,
-        titleVi: `Mini Test Viết luận ${b.code} — ${b.writing.title}`,
-        descriptionVi: b.writing.instructionsVi,
-        descriptionEn: b.writing.instructionsEn,
+        skills: ['listening'],
+        title: `${b.code} Listening Mini Test — ${b.listening.title}`,
+        titleVi: `Mini Test Nghe hiểu ${b.code} — ${b.listening.title}`,
+        descriptionVi: b.listening.instructionsVi,
+        descriptionEn: b.listening.instructionsEn,
         topic: b.topic,
-        durationMinutes: b.writing.durationMinutes,
-        questionCount: b.writing.writingTasks?.length ?? 1,
-        sections: [b.writing],
-      },
-      {
-        id: `${baseSlug}-mini-speaking`,
-        cert: 'jlpt',
-        language: 'ja',
-        mode: 'mini',
-        level: b.level,
-        bandRange: b.code,
-        cefr: b.cefr,
-        skills: ['speaking'],
-        title: `${b.code} Speaking Mini Test — ${b.speaking.title}`,
-        titleVi: `Mini Test Giao tiếp ${b.code} — ${b.speaking.title}`,
-        descriptionVi: b.speaking.instructionsVi,
-        descriptionEn: b.speaking.instructionsEn,
-        topic: b.topic,
-        durationMinutes: b.speaking.durationMinutes,
-        questionCount: b.speaking.speakingPrompts?.length ?? 1,
-        sections: [b.speaking],
+        durationMinutes: b.listening.durationMinutes,
+        questionCount: b.listening.questions?.length ?? 5,
+        sections: [b.listening],
       },
     );
   }

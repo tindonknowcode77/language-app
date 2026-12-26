@@ -11,6 +11,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { createStarterSection } from '@/features/exams/admin/section-templates';
+import { CERT_TABS, SKILL_STYLE } from '@/features/exams/constants';
 import type {
   AdminExamDetail,
   AdminExamSection,
@@ -93,6 +94,17 @@ export function AdminExamEditor({
   const levelsForCert = useMemo(
     () => levels.filter((l) => l.cert === cert),
     [levels, cert],
+  );
+
+  const skillsForCert = useMemo<ExamSkill[]>(
+    () =>
+      CERT_TABS.find((c) => c.id === cert)?.skills ?? [
+        'listening',
+        'reading',
+        'writing',
+        'speaking',
+      ],
+    [cert],
   );
 
   const handleCertChange = (nextCert: ExamCertType) => {
@@ -400,19 +412,19 @@ export function AdminExamEditor({
               Nội dung các phần thi ({sections.length})
             </h3>
             <div className="flex flex-wrap gap-1.5">
-              {(['listening', 'reading', 'writing', 'speaking'] as ExamSkill[]).map(
-                (sk) => (
-                  <button
-                    key={sk}
-                    type="button"
-                    onClick={() => addSection(sk)}
-                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span className="capitalize">{sk}</span>
-                  </button>
-                ),
-              )}
+              {skillsForCert.map((sk) => (
+                <button
+                  key={sk}
+                  type="button"
+                  onClick={() => addSection(sk)}
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>
+                    {isVi ? SKILL_STYLE[sk].labelVi : SKILL_STYLE[sk].labelEn}
+                  </span>
+                </button>
+              ))}
             </div>
           </div>
 
@@ -572,8 +584,11 @@ export function AdminExamEditor({
                 </div>
               )}
 
-              {/* Objective Questions Editor (Listening & Reading) */}
-              {(sec.skill === 'listening' || sec.skill === 'reading') && (
+              {/* Objective Questions Editor (Vocabulary, Grammar, Listening & Reading) */}
+              {(sec.skill === 'vocabulary' ||
+                sec.skill === 'grammar' ||
+                sec.skill === 'listening' ||
+                sec.skill === 'reading') && (
                 <div className="space-y-2.5 pt-2 border-t border-slate-100">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-slate-800">

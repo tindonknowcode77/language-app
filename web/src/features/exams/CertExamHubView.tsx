@@ -9,11 +9,13 @@ import {
   GraduationCap,
   Headphones,
   History,
+  Languages,
   Layers,
   Loader2,
   Mic,
   PenTool,
   PlayCircle,
+  ScrollText,
   Search,
   Wand2,
 } from 'lucide-react';
@@ -48,6 +50,8 @@ interface Props {
 }
 
 const SKILL_ICON: Record<ExamSkill, React.ReactNode> = {
+  vocabulary: <Languages className="h-3.5 w-3.5" />,
+  grammar: <ScrollText className="h-3.5 w-3.5" />,
   listening: <Headphones className="h-3.5 w-3.5" />,
   reading: <BookOpen className="h-3.5 w-3.5" />,
   writing: <PenTool className="h-3.5 w-3.5" />,
@@ -350,30 +354,30 @@ export function CertExamHubView({ locale, token, onXpUpdated }: Props) {
             </span>
           </div>
 
-          {(['listening', 'reading', 'writing', 'speaking'] as ExamSkill[]).map(
-            (sk) => {
-              const band = stats?.skillBands?.[sk] ?? null;
-              return (
-                <div
-                  key={sk}
-                  className="rounded-2xl bg-white/10 border border-white/10 p-3.5 flex flex-col justify-between"
-                >
-                  <div className="flex items-center justify-between text-xs font-bold text-white/90 capitalize">
-                    <span>{sk}</span>
-                    <span>{formatCertScore(selectedCert, band)}</span>
-                  </div>
-                  <div className="h-1.5 rounded-full bg-white/15 overflow-hidden mt-3">
-                    <div
-                      className="h-full bg-white/80 rounded-full transition-all"
-                      style={{
-                        width: band ? `${Math.round((band / 9) * 100)}%` : '0%',
-                      }}
-                    />
-                  </div>
+          {activeCertTab.skills.map((sk) => {
+            const band = stats?.skillBands?.[sk] ?? null;
+            return (
+              <div
+                key={sk}
+                className="rounded-2xl bg-white/10 border border-white/10 p-3.5 flex flex-col justify-between"
+              >
+                <div className="flex items-center justify-between gap-2 text-xs font-bold text-white/90">
+                  <span className="truncate">
+                    {isVi ? SKILL_STYLE[sk].labelVi : SKILL_STYLE[sk].labelEn}
+                  </span>
+                  <span>{formatCertScore(selectedCert, band)}</span>
                 </div>
-              );
-            },
-          )}
+                <div className="h-1.5 rounded-full bg-white/15 overflow-hidden mt-3">
+                  <div
+                    className="h-full bg-white/80 rounded-full transition-all"
+                    style={{
+                      width: band ? `${Math.round((band / 9) * 100)}%` : '0%',
+                    }}
+                  />
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
 
@@ -381,6 +385,7 @@ export function CertExamHubView({ locale, token, onXpUpdated }: Props) {
         <AiExamGeneratorForm
           cert={selectedCert}
           levels={levels}
+          skills={activeCertTab.skills}
           defaultLevel={activeCertTab.defaultLevel}
           generating={generating}
           isVi={isVi}
@@ -525,12 +530,12 @@ export function CertExamHubView({ locale, token, onXpUpdated }: Props) {
 
               {(
                 [
-                  { key: 'all', label: isVi ? 'Mọi kỹ năng' : 'All Skills' },
-                  { key: 'listening', label: 'Listening' },
-                  { key: 'reading', label: 'Reading' },
-                  { key: 'writing', label: 'Writing' },
-                  { key: 'speaking', label: 'Speaking' },
-                ] as const
+                  { key: 'all' as const, label: isVi ? 'Mọi kỹ năng' : 'All Skills' },
+                  ...activeCertTab.skills.map((sk) => ({
+                    key: sk,
+                    label: isVi ? SKILL_STYLE[sk].labelVi : SKILL_STYLE[sk].labelEn,
+                  })),
+                ]
               ).map((sk) => (
                 <button
                   key={sk.key}
@@ -674,7 +679,9 @@ export function CertExamHubView({ locale, token, onXpUpdated }: Props) {
                             className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-bold ${SKILL_STYLE[sk].pillCls}`}
                           >
                             {SKILL_ICON[sk]}
-                            {SKILL_STYLE[sk].label}
+                            {isVi
+                              ? SKILL_STYLE[sk].labelVi
+                              : SKILL_STYLE[sk].labelEn}
                           </span>
                         ))}
                       </div>

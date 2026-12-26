@@ -4,7 +4,13 @@
 
 export type ExamCertType = 'ielts' | 'jlpt' | 'hsk';
 export type ExamLanguage = 'en' | 'ja' | 'zh';
-export type ExamSkill = 'listening' | 'reading' | 'writing' | 'speaking';
+export type ExamSkill =
+  | 'listening'
+  | 'reading'
+  | 'writing'
+  | 'speaking'
+  | 'vocabulary'
+  | 'grammar';
 export type ExamMode = 'full' | 'mini';
 
 export type ExamLevelId =
@@ -37,6 +43,7 @@ export interface ExamCertMeta {
   labelEn: string;
   subtitleVi: string;
   subtitleEn: string;
+  skills: ExamSkill[];
   maxScore: number;
   passScore: number;
   scoreUnitVi: string;
@@ -203,7 +210,7 @@ export interface SkillScoreSummary {
 export interface GradedObjectiveItem {
   questionId: string;
   sectionId: string;
-  skill: 'listening' | 'reading';
+  skill: 'listening' | 'reading' | 'vocabulary' | 'grammar';
   number: number;
   prompt: string;
   userAnswer: string;

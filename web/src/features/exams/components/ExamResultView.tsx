@@ -171,7 +171,9 @@ export function ExamResultView({
             >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-200">
-                  {SKILL_STYLE[s.skill].label}
+                  {isVi
+                    ? SKILL_STYLE[s.skill].labelVi
+                    : SKILL_STYLE[s.skill].labelEn}
                 </span>
                 <span className="text-lg font-black text-white">
                   {cert === 'ielts'
@@ -204,7 +206,7 @@ export function ExamResultView({
             <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
               <Award className="h-5 w-5 text-emerald-600" />
               {isVi
-                ? 'Đáp án chi tiết & Giải thích (Listening / Reading)'
+                ? 'Đáp án chi tiết & Giải thích từng câu'
                 : 'Answer Key & Detailed Explanations'}
             </h3>
             {listeningTranscripts.length > 0 && (
@@ -265,7 +267,10 @@ export function ExamResultView({
                   )}
                   <div>
                     <span className="text-[11px] font-bold uppercase text-slate-500">
-                      {item.skill} · Q{item.number}
+                      {isVi
+                        ? SKILL_STYLE[item.skill].labelVi
+                        : SKILL_STYLE[item.skill].labelEn}{' '}
+                      · Q{item.number}
                     </span>
                     <p className="text-sm font-bold text-slate-900">
                       {item.prompt}

@@ -53,6 +53,8 @@ const VALID_SKILLS: ExamSkill[] = [
   'reading',
   'writing',
   'speaking',
+  'vocabulary',
+  'grammar',
 ];
 
 @Controller('exams')

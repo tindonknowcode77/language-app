@@ -16,6 +16,7 @@ export interface CertTabConfig {
   tabActive: string;
   defaultLevel: ExamLevelId;
   maxScore: number;
+  skills: ExamSkill[];
 }
 
 export const CERT_TABS: CertTabConfig[] = [
@@ -30,18 +31,20 @@ export const CERT_TABS: CertTabConfig[] = [
     tabActive: 'bg-indigo-600 text-white border-indigo-600 shadow-md',
     defaultLevel: 'intermediate',
     maxScore: 9,
+    skills: ['listening', 'reading', 'writing', 'speaking'],
   },
   {
     id: 'jlpt',
     flag: '🇯🇵',
     titleVi: 'JLPT · Tiếng Nhật',
     titleEn: 'JLPT · Japanese',
-    subVi: 'N5 – N1 · Nghe, Đọc, Viết, Nói',
-    subEn: 'N5 – N1 · 4 skills',
+    subVi: 'N5 – N1 · Từ vựng/Kanji, Ngữ pháp, Đọc, Nghe',
+    subEn: 'N5 – N1 · Vocab/Kanji, Grammar, Reading, Listening',
     heroGrad: 'from-slate-900 via-rose-950 to-pink-950',
     tabActive: 'bg-rose-600 text-white border-rose-600 shadow-md',
     defaultLevel: 'jlpt_n4',
     maxScore: 180,
+    skills: ['vocabulary', 'grammar', 'reading', 'listening'],
   },
   {
     id: 'hsk',
@@ -54,6 +57,7 @@ export const CERT_TABS: CertTabConfig[] = [
     tabActive: 'bg-amber-600 text-white border-amber-600 shadow-md',
     defaultLevel: 'hsk_3',
     maxScore: 300,
+    skills: ['listening', 'reading', 'writing', 'speaking'],
   },
 ];
 
@@ -95,25 +99,53 @@ export const LEVEL_BADGE_STYLES: Record<
 
 export const SKILL_STYLE: Record<
   ExamSkill,
-  { label: string; pillCls: string; barCls: string }
+  {
+    label: string;
+    labelVi: string;
+    labelEn: string;
+    pillCls: string;
+    barCls: string;
+  }
 > = {
+  vocabulary: {
+    label: 'Vocab & Kanji',
+    labelVi: 'Từ vựng & Kanji',
+    labelEn: 'Vocab & Kanji',
+    pillCls: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+    barCls: 'bg-indigo-500',
+  },
+  grammar: {
+    label: 'Grammar',
+    labelVi: 'Ngữ pháp',
+    labelEn: 'Grammar',
+    pillCls: 'bg-amber-50 text-amber-800 border-amber-200',
+    barCls: 'bg-amber-500',
+  },
   listening: {
     label: 'Listening',
+    labelVi: 'Nghe hiểu',
+    labelEn: 'Listening',
     pillCls: 'bg-sky-50 text-sky-700 border-sky-200',
     barCls: 'bg-sky-500',
   },
   reading: {
     label: 'Reading',
+    labelVi: 'Đọc hiểu',
+    labelEn: 'Reading',
     pillCls: 'bg-emerald-50 text-emerald-700 border-emerald-200',
     barCls: 'bg-emerald-500',
   },
   writing: {
     label: 'Writing',
+    labelVi: 'Viết',
+    labelEn: 'Writing',
     pillCls: 'bg-violet-50 text-violet-700 border-violet-200',
     barCls: 'bg-violet-500',
   },
   speaking: {
     label: 'Speaking',
+    labelVi: 'Nói',
+    labelEn: 'Speaking',
     pillCls: 'bg-rose-50 text-rose-700 border-rose-200',
     barCls: 'bg-rose-500',
   },

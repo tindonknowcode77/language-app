@@ -76,6 +76,8 @@ export function computeSkillAverages(
     reading: { sum: 0, count: 0 },
     writing: { sum: 0, count: 0 },
     speaking: { sum: 0, count: 0 },
+    vocabulary: { sum: 0, count: 0 },
+    grammar: { sum: 0, count: 0 },
   };
 
   for (const att of attempts) {
@@ -103,6 +105,14 @@ export function computeSkillAverages(
     speaking:
       totals.speaking.count > 0
         ? roundIeltsBand(totals.speaking.sum / totals.speaking.count)
+        : null,
+    vocabulary:
+      totals.vocabulary.count > 0
+        ? roundIeltsBand(totals.vocabulary.sum / totals.vocabulary.count)
+        : null,
+    grammar:
+      totals.grammar.count > 0
+        ? roundIeltsBand(totals.grammar.sum / totals.grammar.count)
         : null,
   };
 }

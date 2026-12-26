@@ -18,7 +18,13 @@ export type ExamLevelId =
   | 'hsk_5'
   | 'hsk_6';
 
-export type ExamSkill = 'listening' | 'reading' | 'writing' | 'speaking';
+export type ExamSkill =
+  | 'listening'
+  | 'reading'
+  | 'writing'
+  | 'speaking'
+  | 'vocabulary'
+  | 'grammar';
 
 export type ExamMode = 'full' | 'mini';
 
@@ -40,6 +46,7 @@ export interface ExamCertMeta {
   passScore: number;
   scoreUnitVi: string;
   scoreUnitEn: string;
+  skills: ExamSkill[];
   accent: 'indigo' | 'rose' | 'amber';
 }
 
@@ -198,7 +205,7 @@ export interface SpeakingCriteriaScore {
 export interface GradedObjectiveItem {
   questionId: string;
   sectionId: string;
-  skill: 'listening' | 'reading';
+  skill: 'listening' | 'reading' | 'vocabulary' | 'grammar';
   number: number;
   prompt: string;
   userAnswer: string;

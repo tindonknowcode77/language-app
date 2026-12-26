@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { Loader2, Sparkles, Wand2 } from 'lucide-react';
+import { SKILL_STYLE } from '@/features/exams/constants';
 import type {
   ExamCertType,
   ExamLevelId,
@@ -12,6 +13,7 @@ import type {
 interface Props {
   cert: ExamCertType;
   levels: ExamLevelMeta[];
+  skills: ExamSkill[];
   defaultLevel: ExamLevelId;
   generating: boolean;
   isVi: boolean;
@@ -27,6 +29,7 @@ interface Props {
 export function AiExamGeneratorForm({
   cert,
   levels,
+  skills,
   defaultLevel,
   generating,
   isVi,
@@ -34,12 +37,18 @@ export function AiExamGeneratorForm({
   onGenerate,
 }: Props) {
   const [level, setLevel] = useState<ExamLevelId>(defaultLevel);
-  const [skill, setSkill] = useState<ExamSkill>('reading');
+  const [skill, setSkill] = useState<ExamSkill>(skills[0] ?? 'reading');
   const [topic, setTopic] = useState('');
 
   useEffect(() => {
     setLevel(defaultLevel);
   }, [defaultLevel]);
+
+  useEffect(() => {
+    if (!skills.includes(skill)) {
+      setSkill(skills[0] ?? 'reading');
+    }
+  }, [skills, skill]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -97,10 +106,11 @@ export function AiExamGeneratorForm({
             onChange={(e) => setSkill(e.target.value as ExamSkill)}
             className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800"
           >
-            <option value="listening">Listening</option>
-            <option value="reading">Reading</option>
-            <option value="writing">Writing</option>
-            <option value="speaking">Speaking</option>
+            {skills.map((sk) => (
+              <option key={sk} value={sk}>
+                {isVi ? SKILL_STYLE[sk].labelVi : SKILL_STYLE[sk].labelEn}
+              </option>
+            ))}
           </select>
         </div>
 

@@ -87,7 +87,14 @@ export class GenerateCustomExamDto {
   @IsIn(ALL_LEVEL_IDS)
   level!: ExamLevelId;
 
-  @IsIn(['listening', 'reading', 'writing', 'speaking'])
+  @IsIn([
+    'listening',
+    'reading',
+    'writing',
+    'speaking',
+    'vocabulary',
+    'grammar',
+  ])
   skill!: ExamSkill;
 
   @IsString()

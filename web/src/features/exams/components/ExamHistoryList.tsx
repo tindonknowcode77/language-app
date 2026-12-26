@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { Trophy } from 'lucide-react';
+import { SKILL_STYLE } from '@/features/exams/constants';
 import type { ExamAttemptRecord, ExamCertType } from '@/lib/exam-types';
 
 interface Props {
@@ -74,9 +75,12 @@ export function ExamHistoryList({
                   {att.skillScores.map((s) => (
                     <span
                       key={s.skill}
-                      className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700 capitalize"
+                      className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700"
                     >
-                      {s.skill}:{' '}
+                      {isVi
+                        ? SKILL_STYLE[s.skill].labelVi
+                        : SKILL_STYLE[s.skill].labelEn}
+                      :{' '}
                       {att.cert === 'ielts'
                         ? s.band.toFixed(1)
                         : (s.scaledScore ??

@@ -24,6 +24,7 @@ export const CERT_METAS: ExamCertMeta[] = [
     passScore: 6.0,
     scoreUnitVi: 'Band',
     scoreUnitEn: 'Band',
+    skills: ['listening', 'reading', 'writing', 'speaking'],
     accent: 'indigo',
   },
   {
@@ -32,12 +33,15 @@ export const CERT_METAS: ExamCertMeta[] = [
     name: 'JLPT',
     labelVi: 'JLPT · Tiếng Nhật',
     labelEn: 'JLPT · Japanese',
-    subtitleVi: 'N5 – N1 · 聴解 (Nghe), 読解 (Đọc), 作文 (Viết), 会話 (Nói)',
-    subtitleEn: 'N5 – N1 · Listening, Reading, Writing & Speaking',
+    subtitleVi:
+      'N5 – N1 · Từ vựng & Kanji (文字・語彙), Ngữ pháp (文法), Đọc hiểu (読解), Nghe hiểu (聴解)',
+    subtitleEn:
+      'N5 – N1 · Vocabulary & Kanji, Grammar, Reading & Listening',
     maxScore: 180,
     passScore: 90,
     scoreUnitVi: 'điểm',
     scoreUnitEn: 'pts',
+    skills: ['vocabulary', 'grammar', 'reading', 'listening'],
     accent: 'rose',
   },
   {
@@ -52,6 +56,7 @@ export const CERT_METAS: ExamCertMeta[] = [
     passScore: 180,
     scoreUnitVi: 'điểm',
     scoreUnitEn: 'pts',
+    skills: ['listening', 'reading', 'writing', 'speaking'],
     accent: 'amber',
   },
 ];
@@ -139,9 +144,9 @@ export const JLPT_LEVELS: ExamLevelMeta[] = [
     labelVi: 'JLPT N5 · Sơ cấp',
     labelEn: 'JLPT N5 · Beginner',
     descriptionVi:
-      'Hiragana, Katakana, Kanji cơ bản, hội thoại mua vé/sinh hoạt, viết đoạn ngắn 120+ chữ và tự giới thiệu.',
+      'Từ vựng & Kanji N5, trợ từ & ngữ pháp căn bản, đọc đoạn ngắn và nghe hiểu hội thoại đời sống.',
     descriptionEn:
-      'Basic kana/kanji, everyday conversations, 120+ char writing, and beginner self-introduction.',
+      'N5 Vocabulary & Kanji, foundational grammar, short readings, and everyday listening.',
     badgeColor: 'emerald',
   },
   {
@@ -155,9 +160,9 @@ export const JLPT_LEVELS: ExamLevelMeta[] = [
     labelVi: 'JLPT N4 · Sơ trung cấp',
     labelEn: 'JLPT N4 · Elementary',
     descriptionVi:
-      'Hội thoại làm thêm, thông báo sinh hoạt tại Nhật, thể điều kiện/bị động cơ bản và kể chuyện trải nghiệm.',
+      'Kanji sơ trung cấp, ngữ pháp thể điều kiện/bị động/sai khiến, đọc thông báo và nghe hội thoại làm thêm.',
     descriptionEn:
-      'Part-time job dialogues, daily notices, essential grammar patterns, and experience storytelling.',
+      'Elementary Kanji/Vocab, conditional/passive grammar, notices reading, and workplace listening.',
     badgeColor: 'sky',
   },
   {
@@ -171,9 +176,9 @@ export const JLPT_LEVELS: ExamLevelMeta[] = [
     labelVi: 'JLPT N3 · Trung cấp',
     labelEn: 'JLPT N3 · Intermediate',
     descriptionVi:
-      'Môi trường công sở Nhật Bản, báo chí xã hội, viết bài bày tỏ quan điểm 250+ chữ và thảo luận hai chiều.',
+      'Từ vựng & Kanji báo chí, ngữ pháp trung cấp (～につれて・～おかげで), đọc trung văn và nghe công sở.',
     descriptionEn:
-      'Japanese workplace situations, social articles, 250+ char opinion essays, and structured discussion.',
+      'Intermediate Kanji/Vocab, N3 grammar patterns, social-trend reading, and workplace listening.',
     badgeColor: 'indigo',
   },
   {
@@ -187,9 +192,9 @@ export const JLPT_LEVELS: ExamLevelMeta[] = [
     labelVi: 'JLPT N2 · Trung cao cấp',
     labelEn: 'JLPT N2 · Upper-Int',
     descriptionVi:
-      'Chuẩn du học & làm việc tại doanh nghiệp Nhật: họp kế hoạch, đọc phân tích quản trị, tiểu luận 320+ chữ và phỏng vấn.',
+      'Chuẩn du học & việc làm: Kanji Hán-Nhật nâng cao, ngữ pháp N2 (～にほかならない・～つつ), đọc lập luận và nghe họp.',
     descriptionEn:
-      'Business & university standard: planning meetings, management essays, 320+ char writing, and interviews.',
+      'Business & university standard: advanced Kanji, N2 grammar, argumentative reading, and meeting listening.',
     badgeColor: 'violet',
   },
   {
@@ -203,9 +208,9 @@ export const JLPT_LEVELS: ExamLevelMeta[] = [
     labelVi: 'JLPT N1 · Cao cấp',
     labelEn: 'JLPT N1 · Advanced',
     descriptionVi:
-      'Cấp độ cao nhất: diễn thuyết học thuật, phê bình văn hóa–xã hội sâu sắc, tiểu luận 400+ chữ và biện luận tinh tế.',
+      'Cấp độ cao nhất: Kanji học thuật & quán dụng ngữ, ngữ pháp N1 sắc thái tinh tế, đọc phê bình và nghe diễn thuyết.',
     descriptionEn:
-      'Highest JLPT tier: academic lectures, nuanced critical essays, 400+ char composition, and C1 debate.',
+      'Highest JLPT tier: academic Kanji/idioms, nuanced N1 grammar, critical reading, and lecture listening.',
     badgeColor: 'rose',
   },
 ];

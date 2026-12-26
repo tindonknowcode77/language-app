@@ -119,7 +119,10 @@ export class ExamsService implements OnModuleInit {
     private readonly generatorService: ExamGeneratorService,
   ) {}
 
-  /** Automatically seeds starter exams into MongoDB if the `exams` collection is empty. */
+  /**
+   * Automatically seeds starter exams into MongoDB if the `exams` collection is empty,
+   * and migrates legacy seeded JLPT exams (writing/speaking -> vocabulary/grammar).
+   */
   async onModuleInit(): Promise<void> {
     try {
       const existingCount = await this.examModel.estimatedDocumentCount().exec();
@@ -128,12 +131,67 @@ export class ExamsService implements OnModuleInit {
         this.logger.log(
           `Seeded ${res.insertedCount} starter certification exams (IELTS, JLPT, HSK) into MongoDB.`,
         );
+        return;
+      }
+
+      // Migrate legacy seeded JLPT exams to official 4 skills (vocabulary, grammar, reading, listening)
+      const hasLegacyJlpt = await this.examModel.exists({
+        cert: 'jlpt',
+        isSeeded: true,
+        skills: { $in: ['writing', 'speaking'] },
+      });
+      if (hasLegacyJlpt) {
+        await this.migrateSeededJlptSkills();
       }
     } catch (err) {
       this.logger.warn(
         `Exam auto-seed skipped: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
+  }
+
+  /** Replaces legacy seeded JLPT writing/speaking docs with official Vocabulary & Kanji + Grammar docs. */
+  private async migrateSeededJlptSkills(): Promise<void> {
+    await this.examModel.deleteMany({
+      cert: 'jlpt',
+      isSeeded: true,
+      examId: /-mini-(writing|speaking)$/,
+    });
+
+    const jlptTemplates = ALL_CERT_EXAMS.filter((e) => e.cert === 'jlpt');
+    let migrated = 0;
+    for (const exam of jlptTemplates) {
+      await this.examModel.updateOne(
+        { examId: exam.id },
+        {
+          $set: {
+            examId: exam.id,
+            cert: exam.cert,
+            language: exam.language ?? certLanguageOf(exam.cert),
+            mode: exam.mode,
+            level: exam.level,
+            bandRange: exam.bandRange,
+            cefr: exam.cefr,
+            skills: exam.skills,
+            title: exam.title,
+            titleVi: exam.titleVi,
+            descriptionVi: exam.descriptionVi,
+            descriptionEn: exam.descriptionEn,
+            topic: exam.topic,
+            durationMinutes: exam.durationMinutes,
+            questionCount: exam.questionCount,
+            isPublished: true,
+            isSeeded: true,
+            sections: exam.sections,
+          },
+        },
+        { upsert: true },
+      );
+      migrated += 1;
+    }
+    this.logger.log(
+      `Migrated ${migrated} seeded JLPT exams in MongoDB to official 4 skills (vocabulary, grammar, reading, listening).`,
+    );
   }
 
   /**
@@ -436,7 +494,10 @@ export class ExamsService implements OnModuleInit {
 
     for (const section of exam.sections) {
       if (
-        (section.skill === 'listening' || section.skill === 'reading') &&
+        (section.skill === 'listening' ||
+          section.skill === 'reading' ||
+          section.skill === 'vocabulary' ||
+          section.skill === 'grammar') &&
         section.questions?.length
       ) {
         let correctCount = 0;
